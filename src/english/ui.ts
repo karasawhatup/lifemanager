@@ -23,6 +23,7 @@ import { emit, state } from "./state";
 import { scenarioLabel } from "./catalog";
 import { bindSpeaking, handleSpeakingAction, pronunciationPage, speakingPage } from "./speaking-ui";
 import { stopSpeaking } from "./conversation";
+import { installHint, installOffer, requestInstall } from "./pwa";
 import { paintToast, showToast } from "./toast";
 import { addDays, formatStamp, shortMonthDay, tokyoDate, weekdayOf } from "../time";
 import type {
@@ -202,11 +203,33 @@ function banners(): string {
   if (state.mode === "demo") {
     parts.push(`<p class="banner">デモモードです。この端末の中だけに保存されます。サーバーには送られません。</p>`);
   }
-  if (state.loadError) parts.push(`<p class="banner error">${esc(state.loadError)}</p>`);
+  if (navigator.onLine === false) {
+    const extra =
+      state.mode === "demo"
+        ? "デモの記録はこの端末に残ります。"
+        : "保存、ログイン、会話、発音にはネットが必要です。";
+    parts.push(`<p class="banner">オフラインです。前回開いた画面を表示しています。${extra}</p>`);
+  } else if (state.loadError) parts.push(`<p class="banner error">${esc(state.loadError)}</p>`);
   else if (state.mode === "live" && !state.connected) {
     parts.push(`<p class="banner error">同期が止まっています。メニューの「読み直す」を押してください。</p>`);
   }
   return parts.join("");
+}
+
+function installCard(): string {
+  const offer = installOffer();
+  if (offer === "none") return "";
+  if (offer === "prompt") {
+    return `<section class="install-card" aria-label="ホーム画面に追加">
+      <h2>ホーム画面に追加</h2>
+      <p class="supporting">全画面のアプリとして開けます。アイコンから開くと、英語学習から始まります。</p>
+      <button type="button" class="btn filled" data-action="install">ホーム画面に追加</button>
+    </section>`;
+  }
+  return `<section class="install-card" aria-label="ホーム画面に追加">
+    <h2>ホーム画面に追加</h2>
+    <p class="supporting">${esc(installHint())}</p>
+  </section>`;
 }
 
 function topBar(): string {
@@ -224,6 +247,9 @@ function menu(): string {
     items.push(`<button type="button" role="menuitem" data-action="sign-out">ログアウト</button>`);
   } else {
     items.push(`<button type="button" role="menuitem" data-action="reset-demo">サンプルに戻す</button>`);
+  }
+  if (installOffer() !== "none") {
+    items.push(`<button type="button" role="menuitem" data-action="install">ホーム画面に追加</button>`);
   }
   items.push(`<a role="menuitem" href="../">LIFEMANAGERを開く</a>`);
   const who = state.mode === "demo" ? "デモ" : (state.email ?? "");
@@ -296,7 +322,7 @@ function home(): string {
     .filter((row) => row.status === "assigned")
     .sort((a, b) => (a.due_on ?? "9999-99-99").localeCompare(b.due_on ?? "9999-99-99"));
   const activities = todayActivity();
-  return `<section class="section">
+  return `${installCard()}<section class="section">
       <h2>今日の学習</h2>
       <p class="supporting">${esc(shortMonthDay(state.today))}（${esc(weekdayOf(state.today))}） · 目標は毎日1時間以上。単語、英作文、リスニング、スピーキング。</p>
       <div class="launch">
@@ -642,13 +668,18 @@ function empty(message: string, action: string, name: string): string {
 }
 
 function loginPage(): string {
+  const offline =
+    navigator.onLine === false
+      ? `<p class="banner">オフラインです。ログインにはネットが必要です。つながったら、もう一度開いてください。</p>`
+      : "";
   return `<div class="login">
     <a class="btn text" href="../">予定に戻る</a>
+    ${offline}
     <div class="login-card">
       <h1>英語学習</h1>
       <p class="supporting">LIFEMANAGER と同じメールアドレスとパスワードです。一度入れば、予定の画面と共通です。</p>
       ${state.authNotice ? `<p class="banner">${esc(state.authNotice)}</p>` : ""}
-      ${state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}
+      ${navigator.onLine !== false && state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}
       <form data-form="login">
         <label class="text-field"><input id="auth-email" type="email" name="email" autocomplete="username" required placeholder=" " value="${esc(state.authEmail)}" /><span>メールアドレス</span></label>
         <label class="text-field"><input id="auth-password" type="password" name="password" autocomplete="current-password" required placeholder=" " /><span>パスワード</span></label>
@@ -656,6 +687,7 @@ function loginPage(): string {
       </form>
       <button type="button" class="btn text block" data-action="magic">メールのリンクでログイン</button>
     </div>
+    ${installCard()}
   </div>`;
 }
 
@@ -863,6 +895,12 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   if (action === "close-menu") {
     state.menuOpen = false;
     emit();
+    return;
+  }
+  if (action === "install") {
+    state.menuOpen = false;
+    emit();
+    await requestInstall();
     return;
   }
   if (action === "close") {

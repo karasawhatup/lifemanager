@@ -36,6 +36,7 @@ import {
   voiceChoices,
 } from "./conversation";
 import { cancelPronunciation, startPronunciation } from "./pronounce";
+import { iosStandaloneMicNote, iosStandaloneRecognitionNote } from "./pwa";
 import { emit, state } from "./state";
 import { showToast } from "./toast";
 import { formatStamp, shortMonthDay, tokyoDate } from "../time";
@@ -121,9 +122,17 @@ function banners(which: "speak" | "pron"): string {
     parts.push(`<p class="banner">デモモードです。マイクと Azure にはつながりません。ボタンを押すと、採点結果の見本が出ます。</p>`);
   }
   if (which === "speak" && state.mode === "live" && !recognitionSupported()) {
+    const ios = iosStandaloneRecognitionNote();
     parts.push(
-      `<p class="banner">このブラウザは音声認識に対応していません。Firefox などが該当します。英語を打って送れば、会話はそのまま続けられます。読み上げは使えることがあります。</p>`,
+      `<p class="banner">${esc(
+        ios ??
+          "このブラウザは音声認識に対応していません。Firefox などが該当します。英語を打って送れば、会話はそのまま続けられます。読み上げは使えることがあります。",
+      )}</p>`,
     );
+  }
+  if (which === "pron") {
+    const mic = iosStandaloneMicNote();
+    if (mic) parts.push(`<p class="banner">${esc(mic)}</p>`);
   }
   return parts.join("");
 }
