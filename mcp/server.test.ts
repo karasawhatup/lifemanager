@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { sha256Hex, pkceS256 } from "../supabase/functions/_shared/mcp/crypto.ts";
+import { LIMITS, tokyoDay } from "../supabase/functions/_shared/policy.ts";
 import { eq, type Filter, type Row, type SelectOpts, type Store } from "../supabase/functions/_shared/mcp/db.ts";
 import { handleRequest, type ServerDeps } from "../supabase/functions/_shared/mcp/http.ts";
 import { runStdio } from "../supabase/functions/_shared/mcp/stdio.ts";
@@ -190,6 +191,7 @@ test("initialize, tools/list, and tools/call", async () => {
     "get_speaking_session",
     "list_pronunciation_attempts",
     "get_pronunciation_attempt",
+    "undo_last_change",
   ]) {
     assert.ok(names.includes(name), name);
   }
@@ -542,4 +544,35 @@ test("oversized body is rejected", async () => {
     deps(db),
   );
   assert.equal(res.status, 413);
+});
+
+test("write can be undone and a read token cannot undo", async () => {
+  const db = memory();
+  await seed(db, TOKEN, "write");
+  const created = await call(db, "tools/call", { name: "create_todo", arguments: { title: "戻す", rank: "C" } });
+  assert.equal(created.body.result?.isError, undefined);
+  const undone = await call(db, "tools/call", { name: "undo_last_change", arguments: {} });
+  assert.equal(undone.body.result?.isError, undefined);
+  assert.match(undone.body.result?.content?.[0]?.text ?? "", /戻しました/);
+  assert.equal((await db.select("todos")).length, 0);
+  const again = await call(db, "tools/call", { name: "undo_last_change", arguments: {} });
+  assert.equal(again.body.result?.isError, true);
+
+  const readDb = memory();
+  await seed(readDb, TOKEN, "read");
+  const denied = await call(readDb, "tools/call", { name: "undo_last_change", arguments: {} });
+  assert.equal(denied.body.result?.isError, true);
+  assert.match(denied.body.result?.content?.[0]?.text ?? "", /読むだけ/);
+});
+
+test("daily MCP limit returns 429", async () => {
+  const db = memory();
+  await seed(db, TOKEN, "read");
+  await db.insert("api_usage", { owner_id: OWNER, bucket: "mcp", day: tokyoDay(NOW), count: LIMITS.mcpDaily });
+  const limited = await call(db, "tools/call", { name: "list_todos", arguments: {} });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "3600");
+  const message = JSON.stringify(limited.body);
+  assert.match(message, /300/);
+  assert.equal(message.includes("test-service-role"), false);
 });

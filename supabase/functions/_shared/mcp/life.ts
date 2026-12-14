@@ -1,5 +1,6 @@
 import { eq, gte, lt } from "./db.ts";
 import { deleteOwned, defined, getOwned, insertOwned, listOwned, listed, ok, updateOwned } from "./query.ts";
+import { undoLastChange } from "./undo.ts";
 import {
   CATEGORIES,
   ToolError,
@@ -601,6 +602,17 @@ export const lifeTools: Tool[] = [
     async handle(_args, ctx) {
       const rows = await listOwned(ctx, "settings", [], [], 1);
       return ok({ settings: rows[0] ?? null, timezone: "Asia/Tokyo" });
+    },
+  },
+  {
+    name: "undo_last_change",
+    description: "直前の MCP の書き込みを1件戻します。読むだけのトークンでは使えません。 / Revert the latest MCP write. Read-only tokens cannot call this.",
+    scope: "write",
+    inputSchema: schema({}, []),
+    async handle(_args, ctx) {
+      const result = await undoLastChange(ctx.db, ctx.ownerId, ctx.now);
+      if (!result.ok) throw new ToolError(result.error);
+      return ok({ undone: true, summary: result.summary });
     },
   },
 ];

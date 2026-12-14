@@ -22,6 +22,8 @@ import {
   signInMagic,
   signInPassword,
   signOut,
+  signUpPassword,
+  undoLastAiChange,
   updateBlock,
 } from "./api";
 import { DEFAULT_SETTINGS } from "./defaults";
@@ -168,7 +170,7 @@ function page(title: string, sub: string, body: string): string {
 }
 
 function drawer(): string {
-  const name = state.settings?.display_name || "XOLDA";
+  const name = state.settings?.display_name || "あなた";
   const mode =
     state.mode === "demo" ? "デモ" : state.email ? (state.connected ? "同期中" : "未同期") : "未ログイン";
   const openRequests = state.requests.filter((r) => r.status === "open").length;
@@ -238,7 +240,7 @@ function calendarScreen(): string {
         ? `<div class="gate" data-keep-scroll="calendar">
             <p class="gate-kicker">LIFEMANAGER</p>
             <h2>ログインすると、予定がここに並びます。</h2>
-            <p>Supabaseのユーザーは一人だけです。設定からメールで入ります。</p>
+            <p>ログインすると、自分の予定がここに並びます。設定からメールで入れます。</p>
             <button type="button" class="btn primary" data-action="nav" data-screen="settings">ログインへ</button>
           </div>`
         : `<div class="cal-scroll" data-keep-scroll="calendar">${grid(blocks, logs, isToday)}</div>
@@ -590,16 +592,21 @@ function accountCard(): string {
       ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}`;
   }
   if (!state.email) {
-    return `<section class="note"><p class="kicker">LOGIN</p>
-      <p>Supabaseで作った、あなた一人のユーザーで入ります。</p>
+    const signup = state.authMode === "signup";
+    return `<section class="note"><p class="kicker">${signup ? "SIGN UP" : "LOGIN"}</p>
+      <p>${signup ? "メールアドレスで登録します。登録すると、利用規約とプライバシーポリシーに同意したことになります。" : "登録済みのメールアドレスで入ります。はじめての人は新規登録です。"}</p>
       ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}
+      <div class="row-2">
+        <button type="button" class="${signup ? "btn ghost" : "btn primary"}" data-action="auth-mode" data-mode="login">ログイン</button>
+        <button type="button" class="${signup ? "btn primary" : "btn ghost"}" data-action="auth-mode" data-mode="signup">新規登録</button>
+      </div>
       <form data-form="login">
         <label class="field"><span>メール</span><input id="auth-email" type="email" inputmode="email" autocomplete="username" value="${esc(state.authEmail)}" required /></label>
-        <label class="field"><span>パスワード</span><input id="auth-password" type="password" autocomplete="current-password" required /></label>
-        <button class="btn primary" type="submit">ログイン</button>
+        <label class="field"><span>パスワード</span><input id="auth-password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="6" required /></label>
+        <button class="btn primary" type="submit">${signup ? "登録する" : "ログイン"}</button>
       </form>
-      <button type="button" class="btn ghost" data-action="magic">メールでログインリンクを送る</button>
-      <p class="card-meta">リンクを使うときは、Supabaseの Site URL をこのアプリのURLにしてから開いてください。</p>
+      ${signup ? "" : '<button type="button" class="btn ghost" data-action="magic">メールでログインリンクを送る</button>'}
+      <p class="card-meta"><a href="./terms.html">利用規約</a> · <a href="./privacy.html">プライバシーポリシー</a></p>
     </section>`;
   }
   return `<section class="note"><p class="kicker">${state.connected ? "SYNC" : "OFFLINE"}</p>
@@ -642,7 +649,7 @@ function mcpCard(): string {
     })
     .join("");
   return `<section class="note"><p class="kicker">MCP</p>
-    <p>Claude、ChatGPT、Cursor に渡すトークンです。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。</p>
+    <p>Claude、ChatGPT、Cursor に渡すトークンです。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
     ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
     ${state.mcpNotice ? `<p class="warn">${esc(state.mcpNotice)}</p>` : ""}
     ${fresh}
@@ -656,6 +663,7 @@ function mcpCard(): string {
       </label>
       <button class="btn primary" type="submit">トークンを作る</button>
     </form>
+    <button type="button" class="btn ghost" data-action="undo-ai">直前の AI の変更を戻す</button>
     ${rows}
   </section>`;
 }
@@ -876,18 +884,23 @@ async function loginForm(): Promise<void> {
   const password = value("auth-password");
   state.authEmail = email;
   if (!email || !password) return showToast("メールとパスワードを入れてください");
+  if (state.authMode === "signup" && password.length < 6) return showToast("パスワードは6文字以上にしてください");
   setBusy(true);
-  const result = await signInPassword(email, password);
+  const result = state.authMode === "signup" ? await signUpPassword(email, password) : await signInPassword(email, password);
   setBusy(false);
   if (!result.ok) {
     state.authNotice = result.error;
     emit();
     return;
   }
+  if (!state.email) {
+    emit();
+    return;
+  }
   state.authNotice = null;
   state.pendingAutoScroll = true;
   setScreen("calendar");
-  showToast("ログインしました");
+  showToast(state.authMode === "signup" ? "登録しました" : "ログインしました");
 }
 
 async function addMark(type: WakeSleepType, date: string, minutes: number): Promise<void> {
@@ -1164,6 +1177,21 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     state.pendingAutoScroll = true;
     setScreen("calendar");
     showToast("サンプルに戻しました");
+    return;
+  }
+  if (action === "auth-mode") {
+    state.authMode = el.dataset.mode === "signup" ? "signup" : "login";
+    state.authNotice = null;
+    emit();
+    return;
+  }
+  if (action === "undo-ai") {
+    setBusy(true);
+    const result = await undoLastAiChange();
+    setBusy(false);
+    if (!result.ok) return showToast(result.error);
+    emit();
+    showToast(result.summary ?? "直前の変更を戻しました");
     return;
   }
   if (action === "magic") {

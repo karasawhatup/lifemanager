@@ -1,5 +1,5 @@
 -- LIFEMANAGER schema
--- 一人用。アプリは anon key + その人のログインで読み書きする。
+-- ログインした本人の行だけ読み書きする。アプリは anon key + その人のログイン。
 -- ボットは service_role キーを使い、RLS を迂回する。insert では必ず owner_id を入れる。
 -- 日付は Asia/Tokyo のカレンダー日。時刻は 10 分単位。終わりだけ 24:00:00 を許す。
 -- SQL Editor にこのファイルを全部貼って、一度だけ Run する。
@@ -160,7 +160,7 @@ create index travel_times_owner_idx on public.travel_times (owner_id);
 
 create table public.settings (
   owner_id uuid primary key references auth.users (id) on delete cascade,
-  display_name text not null default 'XOLDA',
+  display_name text not null default 'あなた',
   timezone text not null default 'Asia/Tokyo',
   buffer_minutes_per_day integer not null default 120,
   prep_minutes integer not null default 40,

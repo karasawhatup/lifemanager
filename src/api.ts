@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { postAccount } from "./account-client";
 import { readConfig } from "./config";
 import { clearDemo, loadDemo, saveDemo, seedBundle } from "./demo";
 import { DEFAULT_SETTINGS } from "./defaults";
@@ -93,13 +94,15 @@ function humanError(err: unknown): string {
 
 function authError(raw: string): string {
   if (/invalid login/i.test(raw)) return "メールアドレスまたはパスワードが違います";
-  if (/email not confirmed/i.test(raw)) {
-    return "メールが未確認です。Supabaseでユーザーを作るとき Auto Confirm をオンにしてください";
+  if (/email not confirmed/i.test(raw)) return "確認メールのリンクを開いてから、もう一度ログインしてください";
+  if (/already registered|already exists/i.test(raw)) return "そのメールは登録済みです。ログインしてください";
+  if (/password should be at least|at least 6/i.test(raw)) return "パスワードは6文字以上にしてください";
+  if (/signups not allowed/i.test(raw)) {
+    return "新規登録がまだ許可されていません。運営者が Supabase の Authentication でサインアップをオンにする必要があります";
   }
-  if (/user not found|signups not allowed|not authorized/i.test(raw)) {
-    return "そのメールのユーザーがありません。Supabaseの画面で一人だけ作ってください";
-  }
-  return "ログインできませんでした。URLとanon key、ユーザー作成を確認してください";
+  if (/rate limit/i.test(raw)) return "メールの送信が多すぎます。しばらく待ってからもう一度試してください";
+  if (/user not found/i.test(raw)) return "そのメールのユーザーがありません。新規登録するか、メールアドレスを確認してください";
+  return "ログインできませんでした。メールアドレスとパスワード、確認メールを確認してください";
 }
 
 function guard(): Result {
@@ -203,7 +206,7 @@ function asTravel(row: Record<string, unknown>): TravelTime {
 
 function asSettings(row: Record<string, unknown>): Settings {
   return {
-    display_name: String(row.display_name ?? "XOLDA"),
+    display_name: String(row.display_name ?? "あなた"),
     timezone: String(row.timezone ?? "Asia/Tokyo"),
     buffer_minutes_per_day: Number(row.buffer_minutes_per_day ?? 120),
     prep_minutes: Number(row.prep_minutes ?? 40),
@@ -258,6 +261,7 @@ async function ensureSettings(): Promise<Result> {
   const row = {
     owner_id: userData.user.id,
     ...DEFAULT_SETTINGS,
+    display_name: "あなた",
     created_by: "app",
   };
   const { data, error } = await sb.from("settings").upsert(row).select("*").single();
@@ -391,6 +395,31 @@ export async function signInPassword(email: string, password: string): Promise<R
   return { ok: true };
 }
 
+export async function signUpPassword(email: string, password: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  if (password.length < 6) return { ok: false, error: "パスワードは6文字以上にしてください" };
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo: redirectTo() },
+  });
+  if (error) return { ok: false, error: authError(error.message) };
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return { ok: false, error: "そのメールは登録済みです。ログインしてください" };
+  }
+  if (!data.session) {
+    state.email = null;
+    state.authNotice = "確認メールを送りました。届いたリンクを開いてから、ログインしてください。";
+    return { ok: true };
+  }
+  state.email = data.session.user.email ?? email;
+  state.authNotice = null;
+  const loaded = await loadLive();
+  if (!loaded.ok) return loaded;
+  subscribeRealtime();
+  return { ok: true };
+}
+
 export async function signInMagic(email: string): Promise<Result> {
   if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
   const { error } = await supabase.auth.signInWithOtp({
@@ -399,6 +428,16 @@ export async function signInMagic(email: string): Promise<Result> {
   });
   if (error) return { ok: false, error: authError(error.message) };
   return { ok: true };
+}
+
+export async function undoLastAiChange(): Promise<Result & { summary?: string }> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  const cfg = readConfig();
+  const result = await postAccount(supabase, cfg.url, cfg.anonKey, { action: "undo" });
+  if (!result.ok) return result;
+  const summary = typeof result.data.summary === "string" ? result.data.summary : "直前の変更を戻しました";
+  await loadLive();
+  return { ok: true, summary };
 }
 
 export async function signOut(): Promise<void> {

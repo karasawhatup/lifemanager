@@ -188,6 +188,7 @@ export type Dialog =
   | { kind: "essay"; id: string | null }
   | { kind: "answer"; id: string }
   | { kind: "confirm-delete"; target: DeleteTarget; id: string; label: string }
+  | { kind: "gemini" }
   | null;
 
 export type DeleteTarget =

@@ -69,6 +69,16 @@ function attempts(): PronunciationAttempt[] {
   return byNewest(rows, "created_at");
 }
 
+function geminiNotice(): string {
+  if (state.mode !== "live" || !state.accountLoaded || state.geminiHasKey || state.accountIsOwner) return "";
+  return `<p class="banner">会話には自分の Gemini キーが必要です。メニューの「Gemini のキー」に、Google AI Studio の無料キーを保存してください。</p>`;
+}
+
+function pronNotice(): string {
+  if (state.mode !== "live" || !state.accountLoaded || state.accountIsOwner) return "";
+  return `<p class="banner">発音の採点は、共有の無料枠を守るため、運営者のアカウントだけが使えます。</p>`;
+}
+
 function chip(action: string, id: string, label: string, on: boolean, disabled: boolean): string {
   return `<button type="button" class="chip${on ? " on" : ""}" data-action="${action}" data-value="${esc(id)}" aria-pressed="${on ? "true" : "false"}"${disabled ? " disabled" : ""}>${esc(label)}</button>`;
 }
@@ -79,7 +89,8 @@ export function speakingPage(): string {
   const showLive = locked || state.speakPhase === "error" || lines.length > 0;
   return `<section class="section">
     <h2>AIと話す</h2>
-    <p class="supporting">一文ずつ英語で話します。目立つ誤りは一度だけ直して、会話は止めません。返事は Gemini の無料枠、声はブラウザの読み上げです。</p>
+    <p class="supporting">一文ずつ英語で話します。目立つ誤りは一度だけ直して、会話は止めません。返事は自分の Gemini キー、声はブラウザの読み上げです。</p>
+    ${geminiNotice()}
     ${banners("speak")}
     <p class="field-label">場面</p>
     <div class="chips" role="toolbar">
@@ -267,7 +278,8 @@ export function pronunciationPage(): string {
       <button type="button" data-action="pick-pron-mode" data-value="unscripted" aria-pressed="${state.pronMode === "unscripted" ? "true" : "false"}"${recording ? " disabled" : ""}>自由に話す</button>
     </div>
     ${state.pronMode === "read_aloud" ? readAloudSetup(recording) : `<p class="supporting">台本はありません。話した内容について、正確さ・流暢さ・抑揚を採点します。完全さは出ないことがあります。言い終えて少し黙ると止まります。</p>`}
-    <p class="hint">Azure の発音評価は使った分だけ課金されます。無料枠を超えると有料になることがあります。iPhone は Safari で開き、アプリ内ブラウザではマイクが使えないことがあります。</p>
+    ${pronNotice()}
+    <p class="hint">発音の採点は、共有の Azure 無料枠のため、運営者のアカウントだけが使います。有料の契約には切り替えません。iPhone は Safari で開き、アプリ内ブラウザではマイクが使えないことがあります。</p>
     ${
       recording
         ? `<button type="button" class="btn filled" data-action="pron-cancel">録音を止める</button><p class="supporting">聞いています。言い終えて少し黙ると採点が始まります。</p>`

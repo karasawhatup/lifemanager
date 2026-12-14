@@ -1,6 +1,6 @@
 # LIFEMANAGER
 
-XOLDA の1日を、10分単位で見るためのアプリです。起きた時刻と寝た時刻、予定ができたかどうか、移動にかかる時間、小さなやりたいこと、Todo、その場の変更要望を残します。
+1日を、10分単位で見るためのアプリです。起きた時刻と寝た時刻、予定ができたかどうか、移動にかかる時間、小さなやりたいこと、Todo、その場の変更要望を残します。実験公開で、メールアドレスがあれば誰でも登録できます。
 
 データは [Supabase](https://supabase.com) に置きます。スマホのアプリと、予定を組むボット（AI）が、同じ表を読み書きします。Supabase をつなぐ前でも、サンプル入りのデモモードで画面を触できます。
 
@@ -62,15 +62,16 @@ XOLDA の1日を、10分単位で見るためのアプリです。起きた時�
    - **Project URL**（`https://xxxx.supabase.co`）をコピーする。
    - 公開してよい鍵をコピーする。名前は `anon` `public`。長い文字列で、`eyJ` で始まることが多い。新しい画面では `publishable` と書いてあることもある。
    - `service_role` や `secret` と書いてある鍵は、ここではコピーしない。
-8. **Authentication → Users → Add user → Create new user**。
-   - 自分のメールアドレスとパスワード。
-   - **Auto Confirm User** をオン。これを忘れるとログインできない。
-   - ユーザーはこの1人だけにする。
-9. メールの設定に「新規ユーザーの登録を許可」があればオフにする。知らない人が自分でアカウントを作れないようにする。
-10. **Authentication → URL Configuration**。
-    - Site URL: `https://karasawhatup.github.io/lifemanager/`
-    - Redirect URLs にも同じ URL を追加する。
-    - メールのリンクでログインするときに必要。パスワードで入るだけなら、あとからでもよい。
+8. **Authentication → Sign In / Providers → Email**。
+   - Email をオン。
+   - **Allow new users to sign up**（新規ユーザーの登録）をオン。
+   - **Confirm email** をオン。登録した人は、届いたリンクを開いてからログインする。
+9. **Authentication → URL Configuration**。
+   - Site URL: `https://karasawhatup.github.io/lifemanager/`
+   - Redirect URLs に次の2つを追加する。
+     - `https://karasawhatup.github.io/lifemanager/`
+     - `https://karasawhatup.github.io/lifemanager/english/`
+10. 最初のアカウントは、公開後の画面の **新規登録** でも、**Authentication → Users → Add user** でも作れる。ダッシュボードで作るときは **Auto Confirm User** をオンにする。
 11. SQL Editor で次を実行し、出た `id` を控える。これがボット用の `OWNER_ID`。
 
 ```sql
@@ -82,6 +83,34 @@ select id, email from auth.users;
 ### Realtime
 
 `schema.sql` の最後で、ボットが予定を書き換えたときアプリが自動で追随するよう、各表を Realtime に載せています。SQL の最後に publication が無いという notice が出たときだけ、**Database → Publications** で上の7つの表を有効にしてください。
+
+## 実験公開にする（一度だけ）
+
+すでにこの Supabase で予定を使っているとき用です。新しいプロジェクトは、上の「Supabase を作る」を済ませてから、同じことをします。`service_role` も Gemini のキーも Azure のキーも、`config.js` やこのリポジトリには書きません。
+
+1. この変更が `main` に入ったあと、GitHub Actions のページ公開が終わるまで待つ。
+2. Supabase の **SQL Editor → New query**。[`supabase/public_release.sql`](supabase/public_release.sql) を開き、中身を**全部**貼って **Run**。
+   - もう一度 Run しても、入っている予定や英語の記録は消えません。
+   - すでに `owner_id` がある行は、その所有者のままです。空の行だけ、運営者のアカウントに付きます。
+   - 結果の notice に、運営者として印が付いたメールアドレスが出ます。予定をいちばん多く持っているアカウント、いなければいちばん古いアカウントです。すでに印があるときは、その人のまま変えません。
+3. 印が自分でなければ、SQL Editor で直す。`YOUR_USER_ID` は、手順2の `select id, email from auth.users;` で見た自分の `id` に置き換える。他人の id は書きません。
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) - 'lifemanager_owner';
+
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"lifemanager_owner": true}'::jsonb
+where id = 'YOUR_USER_ID';
+```
+
+4. **Authentication → Sign In / Providers → Email** で、新規登録をオン、メール確認をオンにする。Site URL と Redirect URLs は上の手順9のとおり、予定と `/english/` の両方。
+5. 一度ログアウトして、自分のメールで入り直す。自分の予定がそのまま見えれば、行の所有者はそのままです。
+6. **Actions → Deploy speaking functions → Run workflow**。`conversation-reply`、`speech-token`、`account` の3つが載ります。GitHub の秘密は、いまスピーキングに入っているもので足ります。`service_role` は GitHub に足しません。関数の中の環境変数は Supabase が渡します。
+7. MCP を使うなら、[`supabase/mcp_tokens.sql`](supabase/mcp_tokens.sql) をまだなら Run し、**Actions → Deploy MCP function** を実行する。手順は [docs/mcp.md](docs/mcp.md)。
+8. 会話は、各自が英語学習のメニュー **Gemini のキー** に、[Google AI Studio](https://aistudio.google.com/apikey) の無料キーを保存します。保存したキーは画面に戻りません。運営者のアカウントだけ、キーが無いあいだ共有キーを使えます（日本時間で1日40回）。自分のキーは1日80回まで、このアプリを通過できます。
+9. 発音の採点（Azure の無料枠）は、運営者のアカウントだけ、日本時間で1日20回です。有料の契約には切り替えません。
+10. MCP は1分に60回まで、加えて日本時間で1日300回までです。読み書きトークンの直前の1件は、設定の **直前の AI の変更を戻す**、またはツール `undo_last_change` で戻せます。読むだけのトークンでは戻せません。
 
 ## config.js を入れる
 
@@ -450,7 +479,7 @@ curl -s -X POST "$SUPABASE_URL/rest/v1/travel_times?on_conflict=owner_id,from_pl
 
 | 列 | 初期値 | 意味 |
 | --- | --- | --- |
-| display_name | XOLDA | 画面の名前 |
+| display_name | あなた | 画面の名前。新規の行の初期値。すでに入っている名前は変わらない |
 | timezone | Asia/Tokyo | 固定で使ってよい |
 | buffer_minutes_per_day | 120 | 余白の最低分数。移動と準備は含めない |
 | prep_minutes | 40 | 家を出る前の準備 |
@@ -511,8 +540,11 @@ npm run preview
 
 ## 困ったとき
 
-- ログインできない: ユーザー作成時の Auto Confirm がオフだと失敗します。Authentication → Users でそのユーザーを確認済みにするか、作り直します。
-- 「メールが未確認」と出る: 同上です。
+- ログインできない: 確認メールのリンクをまだ開いていないか、パスワードが違います。ダッシュボードで作ったユーザーは Auto Confirm がオフだと失敗します。Authentication → Users で確認済みにするか、確認メールを開きます。
+- 「メールが未確認」と出る: 届いたリンクを開いてから、もう一度ログインします。
+- 新規登録できない: Authentication の **Allow new users to sign up** がオフです。オンにして、Site URL と Redirect URLs に予定と `/english/` の両方を入れます。
+- 会話で自分のキーを求められる: 運営者以外は、英語学習の **Gemini のキー** に自分の無料キーを保存します。
+- 発音が使えない: 共有の Azure 無料枠は運営者のアカウントだけです。
 - 予定が空のまま: `config.js` の URL と anon key が公開後のページに入っているか、ログインしているかを見ます。ボットが入れた行の `owner_id` が、ログイン中のユーザーと違うとアプリには出ません。
 - 10分以外の時刻で保存できない: 仕様です。`09:05` は `09:00` か `09:10` にします。
 - ページが古い: ホーム画面のアプリを一度閉じて開き直します。`config.js` はネットワーク優先で取りにいきます。

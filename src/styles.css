@@ -325,6 +325,7 @@ button:disabled { opacity: 0.55; }
 .card.is-done .card-title { text-decoration: line-through; }
 .card-title { font-size: 15px; font-weight: 600; line-height: 1.45; }
 .card-meta { margin-top: 3px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+.note a { color: var(--accent); }
 .card-actions { grid-column: 2; display: flex; gap: 8px; }
 .card.travel-card { grid-template-columns: 1fr; }
 .card.travel-card .card-actions { grid-column: 1; }

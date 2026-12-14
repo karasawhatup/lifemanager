@@ -58,6 +58,8 @@ const TABLES = new Set([
   "mcp_oauth_clients",
   "mcp_oauth_codes",
   "mcp_oauth_refresh",
+  "api_usage",
+  "mcp_change_log",
 ]);
 
 export type Env = {

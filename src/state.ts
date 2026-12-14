@@ -43,6 +43,7 @@ export const state = {
   mcpFreshToken: null as string | null,
   mcpNotice: null as string | null,
   authEmail: "",
+  authMode: "login" as "login" | "signup",
   authNotice: null as string | null,
   toast: null as string | null,
 };

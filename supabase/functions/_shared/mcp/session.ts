@@ -1,3 +1,5 @@
+import { takeDaily } from "../quota.ts";
+import { LIMITS, mcpDailyMessage, tokyoDay } from "../policy.ts";
 import { sha256Hex } from "./crypto.ts";
 import { eq, isNull, type Store } from "./db.ts";
 import { isUuid } from "./validate.ts";
@@ -10,9 +12,10 @@ export type Session = {
 
 export type AuthFailure = {
   ok: false;
-  status: 401 | 429;
+  status: 401 | 429 | 503;
   message: string;
   wwwError?: "invalid_token" | "invalid_request";
+  retryAfter?: string;
 };
 
 export type AuthSuccess = { ok: true; session: Session };
@@ -110,7 +113,20 @@ export async function authenticate(
     return {
       ok: false,
       status: 429,
+      retryAfter: "60",
       message: "リクエストが多すぎます。1分ほど待ってください / Too many requests. Wait about a minute.",
+    };
+  }
+  try {
+    const taken = await takeDaily(db, ownerId, "mcp", tokyoDay(now), LIMITS.mcpDaily);
+    if (taken === "limited") {
+      return { ok: false, status: 429, retryAfter: "3600", message: mcpDailyMessage() };
+    }
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      message: "今日の回数を数えられません。運営者が supabase/public_release.sql を SQL Editor で一度実行してください。 / Daily quota is unavailable until public_release.sql has been run.",
     };
   }
   return { ok: true, session: { tokenId, ownerId, scope } };

@@ -165,13 +165,19 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 npm test
 ```
 
-2026-11-26 にこのリポジトリで実行し、15件すべて成功しました。中身は `initialize`、`tools/list`、`tools/call`（Todo の一覧）、`confirm` が無い削除は消えないこと、読むだけのトークンは追加できないこと、認可コードをトークンに交換したあと生のトークンも service_role も保存されていないことです。
+`npm test` は、`initialize`、`tools/list`、`tools/call`、`confirm` が無い削除、読むだけのトークン、認可コードをトークンに交換したあと生のトークンも service_role も残らないこと、直前の書き込みを戻すこと、一日の回数の上限を見ます。
 
 OAuth の発見用 URL は次です。
 
 ```text
 https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp/.well-known/openid-configuration
 ```
+
+## 回数と、直前の変更を戻す
+
+実験公開の SQL [`supabase/public_release.sql`](../supabase/public_release.sql) を Run したあと、MCP は1分に60回まで、加えて日本時間で1日300回までです。読むだけも読み書きも、同じ一日の回数です。超えると、日付が変わってからもう一度呼ぶように返します。
+
+読み書きトークンの追加・更新・削除は、1件ずつ記録します。直前の1件は `undo_last_change` で戻します。引数はありません。読むだけのトークンでは呼べません。アプリの設定にある **直前の AI の変更を戻す** も、同じ記録を1件戻します。
 
 ## 困ったとき
 

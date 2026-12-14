@@ -56,9 +56,9 @@
 
 ## スピーキングを有効にする
 
-会話の返事は [Gemini API](https://ai.google.dev/gemini-api/docs/pricing) の無料枠です。声の認識と読み上げは、ブラウザの Web Speech API で、追加料金はありません。発音の採点だけ [Azure AI Speech](https://learn.microsoft.com/azure/ai-services/speech-service/how-to-pronunciation-assessment) を使います。Azure の無料枠（F0）には月の上限があり、超えると有料になります。会話は画面の上限（初期値 10 分。5 / 10 / 15 / 20 分から選べます）で自動的に切れ、経過時間を表示します。
+会話の返事は、各自が保存した [Gemini API](https://ai.google.dev/gemini-api/docs/pricing) の無料キーで作ります。運営者のアカウントだけ、キーが無いあいだ共有の無料キーを使います。声の認識と読み上げは、ブラウザの Web Speech API で、追加料金はありません。発音の採点だけ [Azure AI Speech](https://learn.microsoft.com/azure/ai-services/speech-service/how-to-pronunciation-assessment) の無料枠（F0）を使い、運営者のアカウントだけが使えます。有料の契約には切り替えません。会話は画面の上限（初期値 10 分。5 / 10 / 15 / 20 分から選べます）で自動的に切れ、経過時間を表示します。
 
-API キーはブラウザにも `config.js` にもリポジトリにも置きません。Supabase の Edge Function だけが鍵を持ち、ログイン済みのユーザーに返事だけを返します。
+API キーはブラウザにも `config.js` にもリポジトリにも置きません。自分の Gemini キーは、英語学習のメニューからサーバーに保存し、保存したあとは画面に戻りません。Edge Function だけが、その人の会話にそのキーを使います。
 
 API キーはブラウザにも `config.js` にもリポジトリにも置きません。Supabase の Edge Function だけが鍵を持ち、ログイン済みのユーザーに、短いトークンだけを返します。
 
@@ -484,6 +484,16 @@ curl -s "$SUPABASE_URL/rest/v1/eng_resources" \
 ```bash
 scripts/eng.sh DELETE 'eng_resources?id=eq.RESOURCE_ID&owner_id=eq.$OWNER_ID'
 ```
+
+## 実験公開と自分の Gemini キー
+
+予定アプリと同じログインです。はじめての人は、ログイン画面の **新規登録** からメールアドレスで作れます。登録すると、利用規約とプライバシーポリシーに同意したことになります。運営者が一度だけやる SQL、メール確認、関数の再デプロイは [README の実験公開](../README.md#実験公開にする一度だけ) です。
+
+1. ログインしたあと、右上のメニューの **Gemini のキー** を開く。
+2. [Google AI Studio](https://aistudio.google.com/apikey) で無料のキーを作り、貼って **保存する**。支払い方法は要りません。
+3. 保存したあとは、キーの文字は画面に出ません。消すときは **キーを消す**。Google 側で無効にするときは AI Studio で行います。
+4. 会話は、日本時間で1日80回までこのアプリを通過できます。超えたら、日付が変わってからもう一度話します。Google 側の上限は別にあります。
+5. 発音の **録音して採点** は、運営者のアカウントだけです。それ以外の人には、その旨が出ます。
 
 ## 困ったとき
 

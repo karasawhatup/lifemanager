@@ -7,12 +7,14 @@ import { ToolError, humanDbError, type Json } from "./validate.ts";
 export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const INSTRUCTIONS = [
-  "LIFEMANAGER と英語学習の記録です。所有者は一人で、日付と時刻は Asia/Tokyo です。",
+  "LIFEMANAGER と英語学習の記録です。トークンを作った人の行だけを読み書きします。日付と時刻は Asia/Tokyo です。",
   "削除ツールは confirm が true のときだけ消します。",
+  "undo_last_change は、直前の書き込みを1件戻します。読むだけのトークンでは使えません。",
   "会話の生成や発音採点の API は呼びません。保存済みの会話と発音だけ読めます。",
   "英語の回答、添削、フィードバックは、状態と本文と役割を一度に書きます。",
-  "This server stores one student's schedule and English study notes. Dates use Asia/Tokyo.",
+  "This server reads and writes only the rows of the person who created the token. Dates use Asia/Tokyo.",
   "Delete tools remove a row only when confirm is true.",
+  "undo_last_change reverts the latest write. Read-only tokens cannot call it.",
   "Do not start a speaking session or score pronunciation. Read saved results only.",
 ].join("\n");
 
@@ -59,7 +61,7 @@ export async function dispatchRpc(
   if (!auth.ok) {
     const headers: Record<string, string> = {};
     if (auth.status === 401) headers["WWW-Authenticate"] = wwwAuthenticate(opts.resource, auth.wwwError);
-    if (auth.status === 429) headers["Retry-After"] = "60";
+    if (auth.status === 429) headers["Retry-After"] = auth.retryAfter ?? "60";
     if (isNotification) return { kind: "empty", status: auth.status, headers };
     return { kind: "json", status: auth.status, headers, body: rpcError(id, auth.status === 429 ? -32029 : -32001, auth.message) };
   }
@@ -74,6 +76,7 @@ export async function dispatchRpc(
       ownerId: auth.session.ownerId,
       now: opts.now,
       scope: auth.session.scope,
+      tokenId: auth.session.tokenId,
     });
     return { kind: "json", status: 200, body: rpcResult(id, result) };
   } catch (err) {
@@ -136,7 +139,7 @@ async function callMethod(
         throw new ToolError(`未知の項目 ${key} は使えません / Unknown field ${key}`);
       }
     }
-    const result = await tool.handle(record, ctx);
+    const result = await tool.handle(record, { ...ctx, toolName: tool.name });
     if (result.text.length > 120000) {
       return {
         content: [{ type: "text", text: "結果が大きすぎます。limit を小さくするか、1件ずつ get してください / Result is too large. Lower limit or get one row." }],
