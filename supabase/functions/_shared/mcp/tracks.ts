@@ -27,6 +27,7 @@ import {
   optionalEnum,
   optionalText,
   readLimit,
+  readTags,
   readText,
   readUuid,
   requireConfirm,
@@ -73,6 +74,14 @@ const entryShape = {
 
 function schema(properties: Record<string, unknown>, required: string[]): Record<string, unknown> {
   return { type: "object", additionalProperties: false, properties, required };
+}
+
+function readViewId(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "string" || !/^[a-z0-9-]{1,40}$/.test(value)) {
+    throw new ToolError("view_id は英小文字、数字、ハイフンで40文字までです。空ならふつうの記録です / view_id is a plugin id, or null for the generic form");
+  }
+  return value;
 }
 
 function has(args: Json, key: string): boolean {
@@ -337,6 +346,8 @@ export const trackTools: Tool[] = [
         target_metric: { type: ["string", "null"], description: "合計したい指標名。例: 英語 / Metric to sum, e.g. 英語" },
         target_unit: { type: ["string", "null"], description: "単位。例: 分 / Unit, e.g. 分" },
         target_value: { type: ["number", "null"], description: "目標の数値 / Target number" },
+        tags: { type: "array", items: { type: "string" }, maxItems: 16, description: "プラグインが対象を選ぶタグ。記録の形ではない / Tags for choosing a view. Not part of a log row" },
+        view_id: { type: ["string", "null"], description: "プラグインの id。null はふつうの記録 / Plugin id, or null for the generic form" },
         notes: notesProp,
       },
       ["title"],
@@ -357,6 +368,8 @@ export const trackTools: Tool[] = [
         target_metric: metric,
         target_unit: optionalText(args, "target_unit", FIELD_LIMITS.unit) ?? null,
         target_value: value,
+        tags: has(args, "tags") ? readTags(args.tags) : [],
+        view_id: has(args, "view_id") ? readViewId(args.view_id) : null,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes) ?? null,
         source: "app",
         created_by: "mcp",
@@ -379,6 +392,8 @@ export const trackTools: Tool[] = [
         target_metric: { type: ["string", "null"] },
         target_unit: { type: ["string", "null"] },
         target_value: { type: ["number", "null"] },
+        tags: { type: "array", items: { type: "string" }, maxItems: 16 },
+        view_id: { type: ["string", "null"] },
         notes: notesProp,
       },
       ["id"],
@@ -400,6 +415,8 @@ export const trackTools: Tool[] = [
         target_metric: has(args, "target_metric") ? metric : undefined,
         target_unit: has(args, "target_unit") ? (optionalText(args, "target_unit", FIELD_LIMITS.unit) ?? null) : undefined,
         target_value: has(args, "target_value") ? value : undefined,
+        tags: has(args, "tags") ? readTags(args.tags) : undefined,
+        view_id: has(args, "view_id") ? readViewId(args.view_id) : undefined,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes),
       }));
       return ok(row);
@@ -590,6 +607,8 @@ export const trackTools: Tool[] = [
         preset: { type: "string", enum: [...PRESETS], description: "study / workout / meal / work / custom" },
         weekdays: weekdaysProp,
         project_id: { type: ["string", "null"], format: "uuid" },
+        tags: { type: "array", items: { type: "string" }, maxItems: 16, description: "プラグインが対象を選ぶタグ / Tags a plugin can match" },
+        view_id: { type: ["string", "null"], description: "プラグインの id。null はふつうの記録 / Plugin id, or null for the generic form" },
         notes: notesProp,
         status: { type: "string", enum: [...HABIT_STATUSES] },
       },
@@ -603,6 +622,8 @@ export const trackTools: Tool[] = [
         preset: optionalEnum(args, "preset", PRESETS) ?? "custom",
         weekdays: has(args, "weekdays") ? readWeekdays(args.weekdays) : [0, 1, 2, 3, 4, 5, 6],
         project_id: projectId,
+        tags: has(args, "tags") ? readTags(args.tags) : [],
+        view_id: has(args, "view_id") ? readViewId(args.view_id) : null,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes) ?? null,
         status: optionalEnum(args, "status", HABIT_STATUSES) ?? "active",
         source: "app",
@@ -622,6 +643,8 @@ export const trackTools: Tool[] = [
         preset: { type: "string", enum: [...PRESETS] },
         weekdays: weekdaysProp,
         project_id: { type: ["string", "null"], format: "uuid" },
+        tags: { type: "array", items: { type: "string" }, maxItems: 16 },
+        view_id: { type: ["string", "null"] },
         notes: notesProp,
         status: { type: "string", enum: [...HABIT_STATUSES] },
       },
@@ -635,6 +658,8 @@ export const trackTools: Tool[] = [
         preset: optionalEnum(args, "preset", PRESETS),
         weekdays: has(args, "weekdays") ? readWeekdays(args.weekdays) : undefined,
         project_id: projectId,
+        tags: has(args, "tags") ? readTags(args.tags) : undefined,
+        view_id: has(args, "view_id") ? readViewId(args.view_id) : undefined,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes),
         status: optionalEnum(args, "status", HABIT_STATUSES),
       }));

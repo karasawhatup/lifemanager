@@ -1,6 +1,5 @@
 import { shortMonthDay, todayTokyo, weekdayOf } from "../time";
 import {
-  PRESET_HINT,
   PRESET_LABEL,
   PRESETS,
   checkInEntry,
@@ -11,17 +10,22 @@ import {
   groupRecords,
   isScheduled,
   scheduleLabel,
-  studyEntries,
-  workoutEntries,
   type Preset,
 } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import { blankMetricDraft, captureMetricDraft, metricDraftToEntries, renderMetricFields, type MetricDraft } from "../tracks/generic-form";
+import {
+  acceptedViewId,
+  availablePlugins,
+  parseTags,
+  recordPlugins,
+  resolvePlugin,
+  type PluginTarget,
+} from "../tracks/plugins/registry";
 import {
   areaField,
-  dateField,
   dialogFrame,
   esc,
   loginView,
-  numberField,
   rememberScroll,
   restoreScroll,
   selectField,
@@ -39,15 +43,10 @@ import type { HabitStatus, HabitTask, LogInput } from "../tracks/types";
 type Dialog =
   | null
   | { kind: "habit"; id: string | null }
-  | { kind: "study" }
-  | { kind: "workout" }
+  | { kind: "plugin" }
   | { kind: "metrics" }
   | { kind: "delete-habit" }
   | { kind: "delete-logs"; ids: string[] };
-
-type SetDraft = { reps: string; weight: string };
-type ExerciseDraft = { name: string; sets: SetDraft[] };
-type MetricDraft = { name: string; value: string; unit: string; memo: string };
 
 const view: { habitId: string | null; dialog: Dialog; toast: string | null } = {
   habitId: null,
@@ -55,16 +54,8 @@ const view: { habitId: string | null; dialog: Dialog; toast: string | null } = {
   toast: null,
 };
 
-let workoutDraft = blankWorkout();
-let metricDraft = blankMetrics();
-
-function blankWorkout(): { date: string; note: string; exercises: ExerciseDraft[] } {
-  return { date: todayTokyo(), note: "", exercises: [{ name: "", sets: [{ reps: "", weight: "" }] }] };
-}
-
-function blankMetrics(): { date: string; rows: MetricDraft[] } {
-  return { date: todayTokyo(), rows: [{ name: "", value: "", unit: "", memo: "" }] };
-}
+let metricDraft: MetricDraft = blankMetricDraft(todayTokyo());
+let pluginState: unknown = null;
 
 export function syncHabitHash(): void {
   const matched = /^#\/h\/([0-9a-f-]{36})$/i.exec(location.hash);
@@ -108,7 +99,7 @@ function list(): string {
   const rest = paused.length ? `<p class="kicker">休止中</p>${paused.map((habit) => habitCard(habit, today, false)).join("")}` : "";
   const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、記録と連続日数がここに残ります。</p>` : "";
   return `${banner}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
-    <p class="supporting">学習と筋トレは専用の入力です。食事とバイト、自由な指標も、同じ「日付・指標・数値・単位・メモ」で残ります。</p>
+    <p class="supporting">記録は日付、指標、数値、単位、メモです。学習や筋トレの入力はプラグインで、外すとふつうの記録に戻ります。</p>
     ${empty}${cards}${rest}
     ${tracks.mode === "live" ? `<button type="button" class="btn" data-action="sign-out">ログアウト</button>` : ""}`;
 }
@@ -135,20 +126,17 @@ function detail(habit: HabitTask): string {
   const logs = tracks.logs
     .filter((row) => row.habit_id === habit.id)
     .sort((a, b) => b.logged_on.localeCompare(a.logged_on) || a.created_at.localeCompare(b.created_at));
+  const plugin = resolvePlugin(recordPlugins, habitTarget(habit));
   const groups = groupRecords(logs).slice(0, 12);
   const history = groups
     .map((group) => {
-      const lines = describeEntries(group.rows).map((line) => `<p class="line">${esc(line)}</p>`).join("");
+      const lines = (plugin?.summarize?.(group.rows) ?? describeEntries(group.rows)).map((line) => `<p class="line">${esc(line)}</p>`).join("");
       return `<article class="card"><p class="kicker">${esc(group.date === today ? "今日" : `${shortMonthDay(group.date)}（${weekdayOf(group.date)}）`)}</p>${lines}
         <button type="button" class="btn error" data-action="ask-delete-logs" data-ids="${esc(group.rows.map((row) => row.id).join(","))}">この記録を消す</button></article>`;
     })
     .join("");
-  const recordButtons =
-    habit.preset === "study"
-      ? `<button type="button" class="btn filled" data-action="open-study">学習を記録</button><button type="button" class="btn" data-action="open-metrics">別の指標</button>`
-      : habit.preset === "workout"
-        ? `<button type="button" class="btn filled" data-action="open-workout">筋トレを記録</button><button type="button" class="btn" data-action="open-metrics">別の指標</button>`
-        : `<button type="button" class="btn filled" data-action="open-metrics">記録する</button>`;
+  const recordButtons = `${plugin ? `<button type="button" class="btn filled" data-action="open-plugin">${esc(plugin.name)}で記録</button>` : ""}
+      <button type="button" class="btn${plugin ? "" : " filled"}" data-action="open-metrics">${plugin ? "ふつうの記録" : "記録する"}</button>`;
   return `<p class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(scheduleLabel(habit.weekdays))}</p>
     <p class="supporting">連続 ${streak} 日。${project ? `長期プロジェクト「${esc(project.title)}」に数えます。` : "長期プロジェクトには、まだつながっていません。"}</p>
     <div class="actions">
@@ -168,8 +156,7 @@ function dialog(): string {
   const dialogState = view.dialog;
   if (!dialogState) return "";
   if (dialogState.kind === "habit") return habitDialog(dialogState.id);
-  if (dialogState.kind === "study") return studyDialog();
-  if (dialogState.kind === "workout") return workoutDialog();
+  if (dialogState.kind === "plugin") return pluginDialog();
   if (dialogState.kind === "metrics") return metricsDialog();
   if (dialogState.kind === "delete-habit") {
     return dialogFrame("習慣を消しますか", `<p class="supporting">記録も消えます。予定の表には残りません。</p><div class="actions"><button type="button" class="btn" data-action="close">やめる</button><button type="button" class="btn error" data-action="delete-habit">消す</button></div>`);
@@ -181,10 +168,14 @@ function habitDialog(id: string | null): string {
   const habit = tracks.habits.find((row) => row.id === id);
   const projects = [{ value: "", label: "つながない" }, ...tracks.projects.map((row) => ({ value: row.id, label: row.title }))];
   const presets = PRESETS.map((preset) => ({ value: preset, label: PRESET_LABEL[preset] }));
+  const target = habitTarget(habit ?? { preset: "custom", tags: [], view_id: null });
+  const views = [{ value: "", label: "ふつうの記録" }, ...availablePlugins(recordPlugins, target).map((plugin) => ({ value: plugin.id, label: plugin.name }))];
   return dialogFrame(habit ? "習慣を編集" : "習慣を追加", `<form data-form="habit">
     ${textField("habit-title", "名前", habit?.title ?? "")}
     ${selectField("habit-preset", "種類", presets, habit?.preset ?? "custom")}
-    <p class="hint">種類は入力欄の初期値です。記録そのものは、指標・数値・単位・メモの同じ形です。</p>
+    ${textField("habit-tags", "タグ", (habit?.tags ?? []).join("、"))}
+    ${selectField("habit-view", "記録の画面", views, habit?.view_id && views.some((item) => item.value === habit.view_id) ? habit.view_id : "")}
+    <p class="hint">種類とタグは、どのプラグインを出せるかの印です。ふつうの記録はいつでも使えます。プラグインが無いときは、ふつうの記録だけです。</p>
     <p class="hint">くり返す曜日</p>
     ${weekdayChips(habit?.weekdays ?? [0, 1, 2, 3, 4, 5, 6])}
     ${selectField("habit-project", "長期プロジェクト", projects, habit?.project_id ?? "")}
@@ -194,93 +185,41 @@ function habitDialog(id: string | null): string {
   </form>`);
 }
 
-function studyDialog(): string {
-  return dialogFrame("学習を記録", `<form data-form="study">
-    ${dateField("study-date", "日付", todayTokyo())}
-    ${textField("study-subject", "科目", "")}
-    ${numberField("study-minutes", "分数", "", { min: 1, max: 1000, step: "1" })}
-    ${areaField("study-what", "やったこと", "", 2)}
-    ${areaField("study-reflection", "振り返り", "", 2)}
-    <button class="btn filled block" type="submit">記録する</button>
-  </form>`);
-}
-
-function workoutDialog(): string {
-  const exercises = workoutDraft.exercises
-    .map((exercise, index) => {
-      const sets = exercise.sets
-        .map(
-          (set, setIndex) => `<div class="row-2">
-            ${numberField(`ex-${index}-set-${setIndex}-reps`, `セット${setIndex + 1} 回数`, set.reps, { min: 1, max: 999, step: "1" })}
-            ${numberField(`ex-${index}-set-${setIndex}-weight`, "重量 kg", set.weight, { min: 0, max: 500, step: "0.5" })}
-          </div>`,
-        )
-        .join("");
-      return `<div class="set-card">
-        ${textField(`ex-${index}-name`, "種目", exercise.name)}
-        ${sets}
-        <button type="button" class="btn" data-action="add-set" data-index="${index}">セットを追加</button>
-      </div>`;
-    })
-    .join("");
-  return dialogFrame("筋トレを記録", `<form data-form="workout">
-    ${dateField("workout-date", "日付", workoutDraft.date)}
-    ${exercises}
-    <button type="button" class="btn" data-action="add-exercise">種目を追加</button>
-    ${areaField("workout-note", "メモ", workoutDraft.note, 2)}
-    <p class="hint">1セットが、回数と重量の2行になります。種目名が指標です。</p>
+function pluginDialog(): string {
+  const habit = currentHabit();
+  const plugin = habit ? resolvePlugin(recordPlugins, habitTarget(habit)) : null;
+  if (!plugin) return "";
+  return dialogFrame(plugin.name, `<form data-form="plugin">
+    ${plugin.renderInput(pluginState)}
     <button class="btn filled block" type="submit">記録する</button>
   </form>`);
 }
 
 function metricsDialog(): string {
-  const habit = tracks.habits.find((row) => row.id === view.habitId);
-  const hint = PRESET_HINT[habit?.preset ?? "custom"];
-  const rows = metricDraft.rows
-    .map(
-      (row, index) => `<div class="set-card">
-        ${textField(`metric-${index}-name`, hint.metric, row.name)}
-        <div class="row-2">
-          ${numberField(`metric-${index}-value`, "数値", row.value, { min: 0, max: 100000000 })}
-          ${textField(`metric-${index}-unit`, "単位", row.unit || (index === 0 ? hint.unit : ""))}
-        </div>
-        ${textField(`metric-${index}-memo`, hint.memo, row.memo)}
-      </div>`,
-    )
-    .join("");
   return dialogFrame("記録する", `<form data-form="metrics">
-    ${dateField("metric-date", "日付", metricDraft.date)}
-    ${rows}
-    <button type="button" class="btn" data-action="add-metric">指標を追加</button>
-    <p class="hint">食事なら食べたものと kcal、バイトなら内容と分。空の単位は、その種類の単位を使います。</p>
+    ${renderMetricFields(metricDraft)}
     <button class="btn filled block" type="submit">記録する</button>
   </form>`);
 }
 
-function captureWorkout(): void {
-  workoutDraft = {
-    date: valueOf("workout-date") || workoutDraft.date,
-    note: valueOf("workout-note"),
-    exercises: workoutDraft.exercises.map((exercise, index) => ({
-      name: valueOf(`ex-${index}-name`),
-      sets: exercise.sets.map((set, setIndex) => ({
-        reps: valueOf(`ex-${index}-set-${setIndex}-reps`) || set.reps,
-        weight: valueOf(`ex-${index}-set-${setIndex}-weight`),
-      })),
-    })),
-  };
+function habitTarget(habit: { preset: string; tags: string[]; view_id: string | null }): PluginTarget {
+  return { kind: "habit", preset: habit.preset, tags: habit.tags, viewId: habit.view_id };
 }
 
-function captureMetrics(): void {
-  metricDraft = {
-    date: valueOf("metric-date") || metricDraft.date,
-    rows: metricDraft.rows.map((_row, index) => ({
-      name: valueOf(`metric-${index}-name`),
-      value: valueOf(`metric-${index}-value`),
-      unit: valueOf(`metric-${index}-unit`),
-      memo: valueOf(`metric-${index}-memo`),
-    })),
-  };
+function fillViewSelect(id: string, target: PluginTarget): void {
+  const select = document.getElementById(id);
+  if (!(select instanceof HTMLSelectElement)) return;
+  const current = select.value;
+  const choices = [{ value: "", label: "ふつうの記録" }, ...availablePlugins(recordPlugins, target).map((plugin) => ({ value: plugin.id, label: plugin.name }))];
+  select.replaceChildren(
+    ...choices.map((choice) => {
+      const option = document.createElement("option");
+      option.value = choice.value;
+      option.textContent = choice.label;
+      return option;
+    }),
+  );
+  select.value = choices.some((choice) => choice.value === current) ? current : "";
 }
 
 function currentHabit(): HabitTask | null {
@@ -290,8 +229,7 @@ function currentHabit(): HabitTask | null {
 async function onSubmit(kind: string): Promise<void> {
   if (kind === "login") return submitLogin();
   if (kind === "habit") return submitHabit();
-  if (kind === "study") return submitStudy();
-  if (kind === "workout") return submitWorkout();
+  if (kind === "plugin") return submitPlugin();
   if (kind === "metrics") return submitMetrics();
 }
 
@@ -317,11 +255,15 @@ async function submitHabit(): Promise<void> {
   const preset = valueOf("habit-preset");
   const status = valueOf("habit-status");
   if (!isPreset(preset) || (status !== "active" && status !== "paused")) return toast("種類を選び直してください");
+  const tags = parseTags(valueOf("habit-tags"));
+  const target = { kind: "habit" as const, preset, tags, viewId: null };
   const error = await saveHabit(id, {
     title: valueOf("habit-title"),
     preset,
     weekdays: selectedDays(),
     project_id: valueOf("habit-project") || null,
+    tags,
+    view_id: acceptedViewId(recordPlugins, target, valueOf("habit-view")),
     notes: valueOf("habit-notes").trim() || null,
     status: status as HabitStatus,
   });
@@ -338,50 +280,16 @@ async function submitHabit(): Promise<void> {
   toast("保存しました");
 }
 
-async function submitStudy(): Promise<void> {
+async function submitPlugin(): Promise<void> {
   const habit = currentHabit();
-  if (!habit) return;
-  const minutes = Number(valueOf("study-minutes"));
-  if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1000) return toast("分数を入れてください");
-  const group = crypto.randomUUID();
-  const drafts = studyEntries({
-    date: valueOf("study-date"),
-    subject: valueOf("study-subject"),
-    minutes,
-    what: valueOf("study-what"),
-    reflection: valueOf("study-reflection"),
-    groupKey: group,
-  });
-  const error = await addLogs(drafts.map((row) => attach(habit.id, row)));
+  const plugin = habit ? resolvePlugin(recordPlugins, habitTarget(habit)) : null;
+  if (!habit || !plugin) return;
+  const result = plugin.toEntries(pluginState, valueOf);
+  if ("error" in result) return toast(result.error);
+  const error = await addLogs(result.entries.map((row) => attach(habit.id, row)));
   if (error) return toast(error);
   view.dialog = null;
-  renderHabits();
-  toast("記録しました");
-}
-
-async function submitWorkout(): Promise<void> {
-  const habit = currentHabit();
-  if (!habit) return;
-  captureWorkout();
-  const exercises = workoutDraft.exercises.map((exercise) => ({
-    name: exercise.name,
-    sets: exercise.sets
-      .filter((set) => set.reps.trim() !== "")
-      .map((set) => ({ reps: Number(set.reps), weight: set.weight.trim() === "" ? null : Number(set.weight) })),
-  }));
-  for (const exercise of exercises) {
-    if (!exercise.name.trim()) continue;
-    for (const set of exercise.sets) {
-      if (!Number.isInteger(set.reps) || set.reps < 1) return toast("回数は1以上の整数にしてください");
-      if (set.weight != null && (!Number.isFinite(set.weight) || set.weight < 0)) return toast("重量を確認してください");
-    }
-  }
-  const drafts = workoutEntries({ date: workoutDraft.date, note: workoutDraft.note, groupKey: crypto.randomUUID(), exercises });
-  if (drafts.length === 0) return toast("種目と回数を入れてください");
-  const error = await addLogs(drafts.map((row) => attach(habit.id, row)));
-  if (error) return toast(error);
-  view.dialog = null;
-  workoutDraft = blankWorkout();
+  pluginState = null;
   renderHabits();
   toast("記録しました");
 }
@@ -389,33 +297,13 @@ async function submitWorkout(): Promise<void> {
 async function submitMetrics(): Promise<void> {
   const habit = currentHabit();
   if (!habit) return;
-  captureMetrics();
-  const hint = PRESET_HINT[habit.preset];
-  const group = crypto.randomUUID();
-  const rows: LogInput[] = [];
-  for (const row of metricDraft.rows) {
-    const name = row.name.trim();
-    if (!name && !row.value.trim() && !row.memo.trim()) continue;
-    if (!name) return toast("指標の名前を入れてください");
-    const value = row.value.trim() === "" ? null : Number(row.value);
-    if (value != null && !Number.isFinite(value)) return toast("数値を確認してください");
-    const unit = row.unit.trim() || (value != null && (habit.preset === "meal" || habit.preset === "work") ? hint.unit : "");
-    rows.push({
-      logged_on: metricDraft.date,
-      habit_id: habit.id,
-      project_id: null,
-      metric_name: name,
-      value,
-      unit: unit || null,
-      memo: row.memo.trim() || null,
-      group_key: group,
-    });
-  }
-  if (rows.length === 0) return toast("記録する内容を入れてください");
-  const error = await addLogs(rows);
+  metricDraft = captureMetricDraft(metricDraft, valueOf);
+  const result = metricDraftToEntries(metricDraft);
+  if ("error" in result) return toast(result.error);
+  const error = await addLogs(result.entries.map((row) => attach(habit.id, row)));
   if (error) return toast(error);
   view.dialog = null;
-  metricDraft = blankMetrics();
+  metricDraft = blankMetricDraft(todayTokyo());
   renderHabits();
   toast("記録しました");
 }
@@ -445,6 +333,11 @@ export function bindHabits(): void {
     const el = target.closest<HTMLElement>("[data-action]");
     if (!el) return;
     void onAction(el.dataset.action ?? "", el);
+  });
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement) || target.id !== "habit-preset") return;
+    fillViewSelect("habit-view", { kind: "habit", preset: target.value, tags: parseTags(valueOf("habit-tags")), viewId: null });
   });
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -489,40 +382,33 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     renderHabits();
     return;
   }
-  if (action === "open-study") {
-    view.dialog = { kind: "study" };
-    renderHabits();
-    return;
-  }
-  if (action === "open-workout") {
-    workoutDraft = blankWorkout();
-    view.dialog = { kind: "workout" };
+  if (action === "open-plugin") {
+    const habit = currentHabit();
+    const plugin = habit ? resolvePlugin(recordPlugins, habitTarget(habit)) : null;
+    if (!plugin) return;
+    pluginState = plugin.createState();
+    view.dialog = { kind: "plugin" };
     renderHabits();
     return;
   }
   if (action === "open-metrics") {
-    const habit = currentHabit();
-    metricDraft = blankMetrics();
-    if (habit) metricDraft.rows[0] = { name: "", value: "", unit: PRESET_HINT[habit.preset].unit, memo: "" };
+    metricDraft = blankMetricDraft(todayTokyo());
     view.dialog = { kind: "metrics" };
     renderHabits();
     return;
   }
-  if (action === "add-set") {
-    captureWorkout();
-    const index = Number(el.dataset.index ?? "0");
-    workoutDraft.exercises[index]?.sets.push({ reps: "", weight: "" });
-    renderHabits();
-    return;
-  }
-  if (action === "add-exercise") {
-    captureWorkout();
-    workoutDraft.exercises.push({ name: "", sets: [{ reps: "", weight: "" }] });
-    renderHabits();
-    return;
+  if (view.dialog?.kind === "plugin") {
+    const habit = currentHabit();
+    const plugin = habit ? resolvePlugin(recordPlugins, habitTarget(habit)) : null;
+    const next = plugin?.onAction?.(action, el.dataset, pluginState, valueOf);
+    if (next != null) {
+      pluginState = next;
+      renderHabits();
+      return;
+    }
   }
   if (action === "add-metric") {
-    captureMetrics();
+    metricDraft = captureMetricDraft(metricDraft, valueOf);
     metricDraft.rows.push({ name: "", value: "", unit: "", memo: "" });
     renderHabits();
     return;

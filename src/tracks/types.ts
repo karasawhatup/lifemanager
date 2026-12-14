@@ -18,6 +18,8 @@ export type LongProject = {
   target_metric: string | null;
   target_unit: string | null;
   target_value: number | null;
+  tags: string[];
+  view_id: string | null;
   notes: string | null;
   source: TrackSource;
   created_by: string | null;
@@ -48,6 +50,8 @@ export type HabitTask = {
   preset: Preset;
   weekdays: number[];
   project_id: string | null;
+  tags: string[];
+  view_id: string | null;
   notes: string | null;
   status: HabitStatus;
   source: TrackSource;
@@ -88,6 +92,8 @@ export type ProjectInput = {
   target_metric: string | null;
   target_unit: string | null;
   target_value: number | null;
+  tags: string[];
+  view_id: string | null;
   notes: string | null;
 };
 
@@ -107,6 +113,8 @@ export type HabitInput = {
   preset: Preset;
   weekdays: number[];
   project_id: string | null;
+  tags: string[];
+  view_id: string | null;
   notes: string | null;
   status: HabitStatus;
 };

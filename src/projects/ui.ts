@@ -8,6 +8,8 @@ import {
   reflectionEntry,
   type ProjectLike,
 } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import { blankMetricDraft, captureMetricDraft, metricDraftToEntries, renderMetricFields, type MetricDraft } from "../tracks/generic-form";
+import { acceptedViewId, availablePlugins, parseTags, recordPlugins, resolvePlugin, type PluginTarget } from "../tracks/plugins/registry";
 import {
   areaField,
   dateField,
@@ -38,19 +40,18 @@ import {
   signUpTracks,
   tracks,
 } from "../tracks/session";
-import type { LogInput, LongProject, Milestone, MilestoneStatus, ProjectStatus } from "../tracks/types";
+import type { LongProject, Milestone, MilestoneStatus, ProjectStatus } from "../tracks/types";
 
 type Dialog =
   | null
   | { kind: "project"; id: string | null }
   | { kind: "milestone"; id: string | null; parentId: string | null }
   | { kind: "log" }
+  | { kind: "plugin" }
   | { kind: "reflect" }
   | { kind: "delete-project" }
   | { kind: "delete-milestone"; id: string }
   | { kind: "delete-logs"; ids: string[] };
-
-type MetricDraft = { name: string; value: string; unit: string; memo: string };
 
 const view: { projectId: string | null; dialog: Dialog; toast: string | null } = {
   projectId: null,
@@ -58,11 +59,8 @@ const view: { projectId: string | null; dialog: Dialog; toast: string | null } =
   toast: null,
 };
 
-let metricDraft: { date: string; rows: MetricDraft[] } = blankMetrics();
-
-function blankMetrics(): { date: string; rows: MetricDraft[] } {
-  return { date: todayTokyo(), rows: [{ name: "", value: "", unit: "", memo: "" }] };
-}
+let metricDraft: MetricDraft = blankMetricDraft(todayTokyo());
+let pluginState: unknown = null;
 
 export function syncProjectHash(): void {
   const matched = /^#\/p\/([0-9a-f-]{36})$/i.exec(location.hash);
@@ -153,7 +151,8 @@ function detail(project: LongProject): string {
   const recordHtml = groupRecords(others)
     .slice(0, 8)
     .map((group) => {
-      const lines = describeEntries(group.rows).map((line) => `<p class="line">${esc(line)}</p>`).join("");
+      const plugin = resolvePlugin(recordPlugins, projectTarget(project));
+      const lines = (plugin?.summarize?.(group.rows) ?? describeEntries(group.rows)).map((line) => `<p class="line">${esc(line)}</p>`).join("");
       return `<article class="card"><p class="kicker">${esc(shortMonthDay(group.date))}</p>${lines}
         <button type="button" class="btn error" data-action="ask-delete-logs" data-ids="${esc(group.rows.map((row) => row.id).join(","))}">消す</button></article>`;
     })
@@ -172,7 +171,10 @@ function detail(project: LongProject): string {
       ${progress.targetPercent == null ? "" : ` · 目標 ${progress.targetPercent}%`}</p>
     <p class="meta">${esc(target)}</p>
     <div class="actions">
-      <button type="button" class="btn filled" data-action="open-log">記録する</button>
+      ${(() => {
+        const plugin = resolvePlugin(recordPlugins, projectTarget(project));
+        return plugin ? `<button type="button" class="btn filled" data-action="open-plugin">${esc(plugin.name)}で記録</button><button type="button" class="btn" data-action="open-log">ふつうの記録</button>` : `<button type="button" class="btn filled" data-action="open-log">記録する</button>`;
+      })()}
       <button type="button" class="btn tonal" data-action="open-reflect">振り返り</button>
       <button type="button" class="btn" data-action="add-milestone">節目を追加</button>
       <button type="button" class="btn" data-action="edit">編集</button>
@@ -250,6 +252,7 @@ function dialog(): string {
   if (dialogState.kind === "project") return projectDialog(dialogState.id);
   if (dialogState.kind === "milestone") return milestoneDialog(dialogState);
   if (dialogState.kind === "log") return logDialog();
+  if (dialogState.kind === "plugin") return pluginDialog();
   if (dialogState.kind === "reflect") return reflectDialog();
   if (dialogState.kind === "delete-project") {
     return dialogFrame("プロジェクトを消しますか", `<p class="supporting">節目と、このプロジェクト自身の記録も消えます。つながった習慣と、その記録は残ります。</p><div class="actions"><button type="button" class="btn" data-action="close">やめる</button><button type="button" class="btn error" data-action="delete-project">消す</button></div>`);
@@ -273,6 +276,9 @@ function projectDialog(id: string | null): string {
       ${textField("project-unit", "単位", project?.target_unit ?? "")}
     </div>
     <p class="hint">指標名を習慣の記録と揃えると、例えば「英語」と「分」で学習時間が足されます。空なら目標の数値は使いません。</p>
+    ${textField("project-tags", "タグ", (project?.tags ?? []).join("、"))}
+    ${selectField("project-view", "記録の画面", viewChoices(project ?? { tags: [], view_id: null }), project?.view_id ?? "")}
+    <p class="hint">タグに合うプラグインだけが選べます。ふつうの記録はいつでも使えます。</p>
     ${selectField("project-status", "状態", [{ value: "active", label: "進行中" }, { value: "paused", label: "休止" }, { value: "done", label: "終了" }], project?.status ?? "active")}
     ${areaField("project-notes", "メモ", project?.notes ?? "", 2)}
     <button class="btn filled block" type="submit">保存</button>
@@ -292,25 +298,26 @@ function milestoneDialog(dialogState: { id: string | null; parentId: string | nu
 }
 
 function logDialog(): string {
-  const rows = metricDraft.rows
-    .map(
-      (row, index) => `<div class="set-card">
-        ${textField(`metric-${index}-name`, "指標の名前", row.name)}
-        <div class="row-2">
-          ${numberField(`metric-${index}-value`, "数値", row.value, { min: 0 })}
-          ${textField(`metric-${index}-unit`, "単位", row.unit)}
-        </div>
-        ${textField(`metric-${index}-memo`, "メモ", row.memo)}
-      </div>`,
-    )
-    .join("");
   return dialogFrame("記録する", `<form data-form="log">
-    ${dateField("metric-date", "日付", metricDraft.date)}
-    ${rows}
-    <button type="button" class="btn" data-action="add-metric">指標を追加</button>
-    <p class="hint">点数、ページ数、分数など、あとから指標を足せます。</p>
+    ${renderMetricFields(metricDraft)}
     <button class="btn filled block" type="submit">記録する</button>
   </form>`);
+}
+
+function pluginDialog(): string {
+  const project = currentProject();
+  const plugin = project ? resolvePlugin(recordPlugins, projectTarget(project)) : null;
+  if (!plugin) return "";
+  return dialogFrame(plugin.name, `<form data-form="plugin">${plugin.renderInput(pluginState)}<button class="btn filled block" type="submit">記録する</button></form>`);
+}
+
+function projectTarget(project: { tags: string[]; view_id: string | null }): PluginTarget {
+  return { kind: "project", preset: null, tags: project.tags, viewId: project.view_id };
+}
+
+function viewChoices(project: { tags: string[]; view_id: string | null }): { value: string; label: string }[] {
+  const target = projectTarget(project);
+  return [{ value: "", label: "ふつうの記録" }, ...availablePlugins(recordPlugins, target).map((plugin) => ({ value: plugin.id, label: plugin.name }))];
 }
 
 function reflectDialog(): string {
@@ -321,17 +328,6 @@ function reflectDialog(): string {
   </form>`);
 }
 
-function captureMetrics(): void {
-  metricDraft = {
-    date: valueOf("metric-date") || metricDraft.date,
-    rows: metricDraft.rows.map((_row, index) => ({
-      name: valueOf(`metric-${index}-name`),
-      value: valueOf(`metric-${index}-value`),
-      unit: valueOf(`metric-${index}-unit`),
-      memo: valueOf(`metric-${index}-memo`),
-    })),
-  };
-}
 
 function currentProject(): LongProject | null {
   return tracks.projects.find((row) => row.id === view.projectId) ?? null;
@@ -342,6 +338,7 @@ async function onSubmit(kind: string): Promise<void> {
   if (kind === "project") return submitProject();
   if (kind === "milestone") return submitMilestone();
   if (kind === "log") return submitLog();
+  if (kind === "plugin") return submitPlugin();
   if (kind === "reflect") return submitReflect();
 }
 
@@ -372,6 +369,8 @@ async function submitProject(): Promise<void> {
     target_metric: metric || null,
     target_unit: valueOf("project-unit").trim() || null,
     target_value: rawTarget === "" ? null : Number(rawTarget),
+    tags: parseTags(valueOf("project-tags")),
+    view_id: acceptedViewId(recordPlugins, { kind: "project", preset: null, tags: parseTags(valueOf("project-tags")), viewId: null }, valueOf("project-view")),
     notes: valueOf("project-notes").trim() || null,
   });
   if (error) return toast(error);
@@ -412,31 +411,27 @@ async function submitMilestone(): Promise<void> {
 async function submitLog(): Promise<void> {
   const project = currentProject();
   if (!project) return;
-  captureMetrics();
-  const group = crypto.randomUUID();
-  const rows: LogInput[] = [];
-  for (const row of metricDraft.rows) {
-    const name = row.name.trim();
-    if (!name && !row.value.trim() && !row.memo.trim()) continue;
-    if (!name) return toast("指標の名前を入れてください");
-    const amount = row.value.trim() === "" ? null : Number(row.value);
-    if (amount != null && !Number.isFinite(amount)) return toast("数値を確認してください");
-    rows.push({
-      logged_on: metricDraft.date,
-      project_id: project.id,
-      habit_id: null,
-      metric_name: name,
-      value: amount,
-      unit: row.unit.trim() || null,
-      memo: row.memo.trim() || null,
-      group_key: group,
-    });
-  }
-  if (rows.length === 0) return toast("記録する内容を入れてください");
-  const error = await addLogs(rows);
+  metricDraft = captureMetricDraft(metricDraft, valueOf);
+  const result = metricDraftToEntries(metricDraft);
+  if ("error" in result) return toast(result.error);
+  const error = await addLogs(result.entries.map((row) => ({ ...row, project_id: project.id, habit_id: null })));
   if (error) return toast(error);
   view.dialog = null;
-  metricDraft = blankMetrics();
+  metricDraft = blankMetricDraft(todayTokyo());
+  renderProjects();
+  toast("記録しました");
+}
+
+async function submitPlugin(): Promise<void> {
+  const project = currentProject();
+  const plugin = project ? resolvePlugin(recordPlugins, projectTarget(project)) : null;
+  if (!project || !plugin) return;
+  const result = plugin.toEntries(pluginState, valueOf);
+  if ("error" in result) return toast(result.error);
+  const error = await addLogs(result.entries.map((row) => ({ ...row, project_id: project.id, habit_id: null })));
+  if (error) return toast(error);
+  view.dialog = null;
+  pluginState = null;
   renderProjects();
   toast("記録しました");
 }
@@ -528,10 +523,29 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "open-log") {
-    metricDraft = blankMetrics();
+    metricDraft = blankMetricDraft(todayTokyo());
     view.dialog = { kind: "log" };
     renderProjects();
     return;
+  }
+  if (action === "open-plugin") {
+    const project = currentProject();
+    const plugin = project ? resolvePlugin(recordPlugins, projectTarget(project)) : null;
+    if (!plugin) return;
+    pluginState = plugin.createState();
+    view.dialog = { kind: "plugin" };
+    renderProjects();
+    return;
+  }
+  if (view.dialog?.kind === "plugin") {
+    const project = currentProject();
+    const plugin = project ? resolvePlugin(recordPlugins, projectTarget(project)) : null;
+    const next = plugin?.onAction?.(action, el.dataset, pluginState, valueOf);
+    if (next != null) {
+      pluginState = next;
+      renderProjects();
+      return;
+    }
   }
   if (action === "open-reflect") {
     view.dialog = { kind: "reflect" };
@@ -539,7 +553,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "add-metric") {
-    captureMetrics();
+    metricDraft = captureMetricDraft(metricDraft, valueOf);
     metricDraft.rows.push({ name: "", value: "", unit: "", memo: "" });
     renderProjects();
     return;

@@ -79,6 +79,16 @@ function kindOf(value: unknown): MilestoneKind {
   return value === "subtask" ? "subtask" : "milestone";
 }
 
+function tagsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((tag) => String(tag).trim()).filter((tag) => tag.length > 0 && tag.length <= 20).slice(0, 16);
+}
+
+function viewIdOf(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[a-z0-9-]{1,40}$/.test(value)) return null;
+  return value;
+}
+
 function itemStatus(value: unknown): MilestoneStatus {
   return value === "done" ? "done" : "open";
 }
@@ -94,6 +104,8 @@ export function asProject(row: Record<string, unknown>): LongProject {
     target_metric: text(row.target_metric),
     target_unit: text(row.target_unit),
     target_value: num(row.target_value),
+    tags: tagsOf(row.tags),
+    view_id: viewIdOf(row.view_id),
     notes: text(row.notes),
     source: sourceOf(row.source),
     created_by: text(row.created_by),
@@ -129,6 +141,8 @@ export function asHabit(row: Record<string, unknown>): HabitTask {
     preset: presetOf(row.preset),
     weekdays: days.length ? days : [0, 1, 2, 3, 4, 5, 6],
     project_id: text(row.project_id),
+    tags: tagsOf(row.tags),
+    view_id: viewIdOf(row.view_id),
     notes: text(row.notes),
     status: habitStatus(row.status),
     source: sourceOf(row.source),

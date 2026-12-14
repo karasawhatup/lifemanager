@@ -11,6 +11,14 @@ function stamp(iso = new Date().toISOString()): string {
   return iso;
 }
 
+function normalizeBundle(bundle: TrackBundle): TrackBundle {
+  return {
+    ...bundle,
+    projects: bundle.projects.map((project) => ({ ...project, tags: project.tags ?? [], view_id: project.view_id ?? null })),
+    habits: bundle.habits.map((habit) => ({ ...habit, tags: habit.tags ?? [], view_id: habit.view_id ?? null })),
+  };
+}
+
 function isBundle(value: unknown): value is TrackBundle {
   if (!value || typeof value !== "object") return false;
   const row = value as Partial<TrackBundle>;
@@ -34,6 +42,8 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
     target_metric: "英語",
     target_unit: "分",
     target_value: 600,
+    tags: [],
+    view_id: null,
     notes: null,
     source: "app",
     created_by: "app",
@@ -113,6 +123,8 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       preset: "study",
       weekdays: [0, 1, 2, 3, 4, 5, 6],
       project_id: projectId,
+      tags: [],
+      view_id: "study",
       notes: null,
       status: "active",
       source: "app",
@@ -126,6 +138,8 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       preset: "workout",
       weekdays: [1, 3, 5],
       project_id: null,
+      tags: [],
+      view_id: "workout",
       notes: null,
       status: "active",
       source: "app",
@@ -139,6 +153,8 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       preset: "meal",
       weekdays: [0, 1, 2, 3, 4, 5, 6],
       project_id: null,
+      tags: [],
+      view_id: null,
       notes: null,
       status: "active",
       source: "app",
@@ -200,7 +216,7 @@ export function loadDemoTracks(): TrackBundle {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      if (isBundle(parsed)) return parsed;
+      if (isBundle(parsed)) return normalizeBundle(parsed);
     }
   } catch {
     /* 壊れた保存は作り直す */

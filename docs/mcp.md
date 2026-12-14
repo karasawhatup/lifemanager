@@ -142,6 +142,8 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 
 このツールを使う前に、[`supabase/life_tracks.sql`](../supabase/life_tracks.sql) を SQL Editor で一度 Run します。表が無いと、ツールは「表がまだありません」と返します。
 
+学習や筋トレの入力は画面のプラグインです。MCP の記録は、プラグインがあっても同じ形のままです。`list_life_entries` の1行は `date`、`metric_name`、`value`、`unit`、`memo` です。習慣とプロジェクトの `view_id` は、どの入力画面を開くかだけで、記録の列ではありません。空ならふつうの記録です。
+
 | グループ | ツール |
 | --- | --- |
 | Todo | `list_todos` `get_todo` `create_todo` `update_todo` `complete_todo` `delete_todo` |

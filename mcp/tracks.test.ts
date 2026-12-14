@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { availablePlugins, resolvePlugin, type PluginTarget, type RecordPlugin } from "../src/tracks/plugins/resolve.ts";
 import {
   addDays,
   checkedDates,
@@ -125,6 +126,46 @@ test("linked habit minutes count toward the project and other habits do not", ()
     dueHabits(habits, logs, today).unchecked.map((habit) => habit.id),
     ["meal"],
   );
+});
+
+function fakePlugin(id: string, match: (target: PluginTarget) => boolean): RecordPlugin {
+  return {
+    id,
+    name: id,
+    appliesTo: match,
+    createState: () => ({}),
+    renderInput: () => "",
+    toEntries: () => ({ entries: [] }),
+  };
+}
+
+test("a missing or mismatched plugin falls back to the generic view", () => {
+  const study = fakePlugin("study", (target) => target.preset === "study" || target.tags.includes("学習"));
+  const list = [study];
+  const habit: PluginTarget = { kind: "habit", preset: "study", tags: [], viewId: null };
+  assert.equal(resolvePlugin(list, habit), null);
+  assert.equal(resolvePlugin([], { ...habit, viewId: "study" }), null);
+  assert.equal(resolvePlugin(list, { ...habit, viewId: "missing" }), null);
+  assert.equal(resolvePlugin(list, { ...habit, preset: "meal", viewId: "study" }), null);
+  assert.equal(resolvePlugin(list, { ...habit, viewId: "study" })?.id, "study");
+  assert.equal(resolvePlugin(list, { kind: "project", preset: null, tags: ["学習"], viewId: "study" })?.id, "study");
+  assert.deepEqual(
+    availablePlugins(list, { kind: "habit", preset: "meal", tags: [], viewId: null }).map((plugin) => plugin.id),
+    [],
+  );
+  assert.deepEqual(availablePlugins([], habit).map((plugin) => plugin.id), []);
+});
+
+test("core screens do not own the study or workout forms", () => {
+  const habitUi = readFileSync("src/habits/ui.ts", "utf8");
+  const projectUi = readFileSync("src/projects/ui.ts", "utf8");
+  const registry = readFileSync("src/tracks/plugins/registry.ts", "utf8");
+  assert.match(registry, /studyPlugin/);
+  assert.match(registry, /workoutPlugin/);
+  assert.doesNotMatch(habitUi, /studyPlugin|workoutPlugin|studyEntries|workoutEntries/);
+  assert.doesNotMatch(projectUi, /studyPlugin|workoutPlugin/);
+  assert.match(habitUi, /resolvePlugin/);
+  assert.match(readFileSync("src/tracks/plugins/study.ts", "utf8"), /studyEntries/);
 });
 
 test("life tracks SQL keeps wishes and locks rows to the owner", () => {

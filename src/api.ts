@@ -690,6 +690,8 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
         preset: "custom",
         weekdays: [0, 1, 2, 3, 4, 5, 6],
         project_id: null,
+        tags: [],
+        view_id: null,
         notes,
         status: "active",
         source: "app",
@@ -708,6 +710,8 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
         target_metric: null,
         target_unit: null,
         target_value: null,
+        tags: [],
+        view_id: null,
         notes: null,
         source: "app",
         created_by: "app",
@@ -725,6 +729,8 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
             preset: "custom",
             weekdays: [0, 1, 2, 3, 4, 5, 6],
             project_id: null,
+            tags: [],
+            view_id: null,
             notes,
             status: "active",
           })
@@ -737,6 +743,8 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
             target_metric: null,
             target_unit: null,
             target_value: null,
+            tags: [],
+            view_id: null,
             notes: null,
           });
     if (!saved.ok) return { ok: false, error: saved.error };

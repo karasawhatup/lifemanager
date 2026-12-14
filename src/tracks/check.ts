@@ -50,6 +50,8 @@ export function checkProject(input: ProjectInput): ProjectInput {
     target_metric: metric || null,
     target_unit: unit || null,
     target_value: value,
+    tags: checkTags(input.tags),
+    view_id: checkViewId(input.view_id),
     notes,
   };
 }
@@ -61,7 +63,30 @@ export function checkHabit(input: HabitInput): HabitInput {
   if (weekdays.length < 1) throw new Error("曜日を1つ以上選んでください");
   const notes = input.notes ? clean(input.notes) : null;
   if (notes && notes.length > FIELD_LIMITS.notes) throw new Error("メモは4000文字までです");
-  return { ...input, title, weekdays, notes, project_id: input.project_id || null };
+  return {
+    ...input,
+    title,
+    weekdays,
+    notes,
+    project_id: input.project_id || null,
+    tags: checkTags(input.tags),
+    view_id: checkViewId(input.view_id),
+  };
+}
+
+function checkTags(tags: string[]): string[] {
+  if (tags.length > 16) throw new Error("タグは16個までです");
+  return tags.map((tag) => {
+    const text = clean(tag);
+    if (!text || text.length > 20) throw new Error("タグは1〜20文字です");
+    return text;
+  });
+}
+
+function checkViewId(viewId: string | null): string | null {
+  if (!viewId) return null;
+  if (!/^[a-z0-9-]{1,40}$/.test(viewId)) throw new Error("表示の指定を確認してください");
+  return viewId;
 }
 
 export function checkMilestone(input: MilestoneInput): MilestoneInput {

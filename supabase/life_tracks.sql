@@ -33,6 +33,8 @@ create table if not exists public.long_projects (
   target_metric text,
   target_unit text,
   target_value numeric,
+  tags text[] not null default '{}',
+  view_id text,
   notes text,
   source text not null default 'app',
   created_by text,
@@ -53,6 +55,8 @@ create table if not exists public.long_projects (
     )
   ),
   constraint long_projects_unit check (target_unit is null or char_length(btrim(target_unit)) between 1 and 20),
+  constraint long_projects_tags check (cardinality(tags) <= 16),
+  constraint long_projects_view check (view_id is null or view_id ~ '^[a-z0-9-]{1,40}$'),
   constraint long_projects_notes check (notes is null or char_length(notes) <= 4000),
   constraint long_projects_source check (source in ('app', 'bot'))
 );
@@ -98,6 +102,8 @@ create table if not exists public.habit_tasks (
   preset text not null default 'custom',
   weekdays smallint[] not null default '{0,1,2,3,4,5,6}',
   project_id uuid references public.long_projects (id) on delete set null,
+  tags text[] not null default '{}',
+  view_id text,
   notes text,
   status text not null default 'active',
   source text not null default 'app',
@@ -111,6 +117,8 @@ create table if not exists public.habit_tasks (
     and weekdays <@ array[0, 1, 2, 3, 4, 5, 6]::smallint[]
   ),
   constraint habit_tasks_status check (status in ('active', 'paused')),
+  constraint habit_tasks_tags check (cardinality(tags) <= 16),
+  constraint habit_tasks_view check (view_id is null or view_id ~ '^[a-z0-9-]{1,40}$'),
   constraint habit_tasks_notes check (notes is null or char_length(notes) <= 4000),
   constraint habit_tasks_source check (source in ('app', 'bot'))
 );
@@ -155,7 +163,33 @@ comment on table public.life_logs is 'プロジェクトと習慣の共通の記
 comment on column public.life_logs.group_key is '同じ記録操作で足した行を束ねる。セットや1回の学習。';
 comment on column public.life_logs.metric_name is '指標の名前。振り返り、チェックイン、科目、種目など。新しい種類は行を足すだけでよい。';
 comment on column public.habit_tasks.weekdays is '0=日曜 … 6=土曜。東京の曜日。毎日は7つ全部。';
-comment on column public.habit_tasks.preset is 'study, workout, meal, work, custom。画面の初期値。';
+comment on column public.habit_tasks.preset is 'study, workout, meal, work, custom。プラグインが対象を選ぶ印。入力そのものは変えない。';
+comment on column public.habit_tasks.view_id is '選んだプラグインの id。空ならふつうの記録。';
+comment on column public.habit_tasks.tags is 'プラグインが対象を選ぶタグ。記録の形ではない。';
+comment on column public.long_projects.view_id is '選んだプラグインの id。空ならふつうの記録。';
+comment on column public.long_projects.tags is 'プラグインが対象を選ぶタグ。記録の形ではない。';
+
+alter table public.long_projects add column if not exists tags text[] not null default '{}';
+alter table public.long_projects add column if not exists view_id text;
+alter table public.habit_tasks add column if not exists tags text[] not null default '{}';
+alter table public.habit_tasks add column if not exists view_id text;
+
+do $$ begin
+  alter table public.long_projects add constraint long_projects_tags check (cardinality(tags) <= 16);
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  alter table public.long_projects add constraint long_projects_view check (view_id is null or view_id ~ '^[a-z0-9-]{1,40}$');
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  alter table public.habit_tasks add constraint habit_tasks_tags check (cardinality(tags) <= 16);
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  alter table public.habit_tasks add constraint habit_tasks_view check (view_id is null or view_id ~ '^[a-z0-9-]{1,40}$');
+exception when duplicate_object then null;
+end $$;
 
 create or replace function public.life_tracks_owner_guard()
 returns trigger
