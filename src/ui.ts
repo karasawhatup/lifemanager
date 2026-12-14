@@ -1,14 +1,17 @@
 import {
   createBlock,
+  createMcpToken,
   createRequest,
   deleteBlock,
   deleteLog,
+  dismissMcpToken,
   deleteTodo,
   deleteTravel,
   deleteWish,
   logMark,
   reloadSilent,
   resetDemoData,
+  revokeMcpToken,
   saveSettings,
   saveTodo,
   saveTravel,
@@ -19,10 +22,13 @@ import {
   signInMagic,
   signInPassword,
   signOut,
+  signUpPassword,
+  undoLastAiChange,
   updateBlock,
 } from "./api";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { CATEGORIES, RANKS, WISH_CATEGORIES, categoryLabel, isCategory, statusLabel, wishCategoryLabel } from "./labels";
+import { readConfig } from "./config";
 import { emit, isScreen, state } from "./state";
 import {
   DAY_MINUTES,
@@ -164,7 +170,7 @@ function page(title: string, sub: string, body: string): string {
 }
 
 function drawer(): string {
-  const name = state.settings?.display_name || "XOLDA";
+  const name = state.settings?.display_name || "あなた";
   const mode =
     state.mode === "demo" ? "デモ" : state.email ? (state.connected ? "同期中" : "未同期") : "未ログイン";
   const openRequests = state.requests.filter((r) => r.status === "open").length;
@@ -175,7 +181,7 @@ function drawer(): string {
     { screen: "wishes", title: "小さなやりたいこと", sub: "食事、カラオケ、ゲーム" },
     { screen: "todos", title: "Todo", sub: "A・B・C", badge: openTodos },
     { screen: "travel", title: "移動時間", sub: "場所から場所へ" },
-    { screen: "settings", title: "設定", sub: "ログインと数字" },
+    { screen: "settings", title: "設定", sub: "ログインとAI接続" },
   ];
   return `<nav class="drawer${state.menuOpen ? " open" : ""}" id="drawer" ${state.menuOpen ? "" : "inert"}>
     <div class="drawer-top">
@@ -234,7 +240,7 @@ function calendarScreen(): string {
         ? `<div class="gate" data-keep-scroll="calendar">
             <p class="gate-kicker">LIFEMANAGER</p>
             <h2>ログインすると、予定がここに並びます。</h2>
-            <p>Supabaseのユーザーは一人だけです。設定からメールで入ります。</p>
+            <p>ログインすると、自分の予定がここに並びます。設定からメールで入れます。</p>
             <button type="button" class="btn primary" data-action="nav" data-screen="settings">ログインへ</button>
           </div>`
         : `<div class="cal-scroll" data-keep-scroll="calendar">${grid(blocks, logs, isToday)}</div>
@@ -572,7 +578,11 @@ function travelPage(): string {
 }
 
 function settingsPage(): string {
-  return page("設定", "ログインと、ボットが読む数字", `${accountCard()}${state.settings ? settingsForm(state.settings) : ""}${installCard()}`);
+  return page(
+    "設定",
+    "ログイン、ボットの数字、AI接続",
+    `${accountCard()}${mcpCard()}${state.settings ? settingsForm(state.settings) : ""}${installCard()}`,
+  );
 }
 
 function accountCard(): string {
@@ -582,16 +592,21 @@ function accountCard(): string {
       ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}`;
   }
   if (!state.email) {
-    return `<section class="note"><p class="kicker">LOGIN</p>
-      <p>Supabaseで作った、あなた一人のユーザーで入ります。</p>
+    const signup = state.authMode === "signup";
+    return `<section class="note"><p class="kicker">${signup ? "SIGN UP" : "LOGIN"}</p>
+      <p>${signup ? "メールアドレスで登録します。登録すると、利用規約とプライバシーポリシーに同意したことになります。" : "登録済みのメールアドレスで入ります。はじめての人は新規登録です。"}</p>
       ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}
+      <div class="row-2">
+        <button type="button" class="${signup ? "btn ghost" : "btn primary"}" data-action="auth-mode" data-mode="login">ログイン</button>
+        <button type="button" class="${signup ? "btn primary" : "btn ghost"}" data-action="auth-mode" data-mode="signup">新規登録</button>
+      </div>
       <form data-form="login">
         <label class="field"><span>メール</span><input id="auth-email" type="email" inputmode="email" autocomplete="username" value="${esc(state.authEmail)}" required /></label>
-        <label class="field"><span>パスワード</span><input id="auth-password" type="password" autocomplete="current-password" required /></label>
-        <button class="btn primary" type="submit">ログイン</button>
+        <label class="field"><span>パスワード</span><input id="auth-password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="6" required /></label>
+        <button class="btn primary" type="submit">${signup ? "登録する" : "ログイン"}</button>
       </form>
-      <button type="button" class="btn ghost" data-action="magic">メールでログインリンクを送る</button>
-      <p class="card-meta">リンクを使うときは、Supabaseの Site URL をこのアプリのURLにしてから開いてください。</p>
+      ${signup ? "" : '<button type="button" class="btn ghost" data-action="magic">メールでログインリンクを送る</button>'}
+      <p class="card-meta"><a href="./terms.html">利用規約</a> · <a href="./privacy.html">プライバシーポリシー</a></p>
     </section>`;
   }
   return `<section class="note"><p class="kicker">${state.connected ? "SYNC" : "OFFLINE"}</p>
@@ -599,6 +614,57 @@ function accountCard(): string {
     ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}
     <button type="button" class="btn ghost" data-action="reload">読み直す</button>
     <button type="button" class="btn ghost" data-action="sign-out">ログアウト</button>
+  </section>`;
+}
+
+function mcpCard(): string {
+  const cfg = readConfig();
+  const endpoint = cfg.live ? `${cfg.url.replace(/\/$/, "")}/functions/v1/mcp` : "";
+  if (state.mode === "demo" || !state.email) {
+    return `<section class="note"><p class="kicker">MCP</p>
+      <p>Claude、ChatGPT、Cursor から予定と英語学習を読み書きするトークンは、ログインしたあと、ここで作れます。Supabase の service_role キーは使いません。</p>
+      ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
+    </section>`;
+  }
+  const fresh = state.mcpFreshToken
+    ? `<p class="warn">このトークンは今だけ表示します。設定を離れると、もう見られません。</p>
+      <div class="token-box" id="mcp-fresh">${esc(state.mcpFreshToken)}</div>
+      <button type="button" class="btn primary" data-action="copy-mcp-token">コピーする</button>
+      <button type="button" class="btn ghost" data-action="dismiss-mcp-token">閉じる</button>`
+    : "";
+  const rows = state.mcpTokens
+    .map((token) => {
+      const danger = `mcp:${token.id}`;
+      const when = token.last_used_at ? `最後 ${formatStamp(token.last_used_at)}` : "まだ使っていません";
+      const via = token.issued_via === "oauth" ? "外部接続" : "この画面";
+      const scope = token.scope === "write" ? "読み書き" : "読むだけ";
+      const revoked = token.revoked_at != null;
+      return `<div class="mcp-row${revoked ? " is-revoked" : ""}">
+        <div>
+          <div class="card-title">${esc(token.label)}</div>
+          <div class="card-meta">${esc(token.token_prefix)}… · ${scope} · ${via} · ${when}${revoked ? " · 取り消し済み" : ""}</div>
+        </div>
+        ${revoked ? "" : `<button type="button" class="text-btn danger" data-action="revoke-mcp-token" data-id="${esc(token.id)}" data-danger="${danger}">${state.pendingDelete === danger ? "本当に取り消す" : "取り消す"}</button>`}
+      </div>`;
+    })
+    .join("");
+  return `<section class="note"><p class="kicker">MCP</p>
+    <p>Claude、ChatGPT、Cursor に渡すトークンです。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
+    ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
+    ${state.mcpNotice ? `<p class="warn">${esc(state.mcpNotice)}</p>` : ""}
+    ${fresh}
+    <form data-form="mcp-token">
+      <label class="field"><span>名前</span><input id="mcp-label" maxlength="80" placeholder="Claude" required /></label>
+      <label class="field"><span>権限</span>
+        <select id="mcp-scope">
+          <option value="read">読むだけ</option>
+          <option value="write">読み書き</option>
+        </select>
+      </label>
+      <button class="btn primary" type="submit">トークンを作る</button>
+    </form>
+    <button type="button" class="btn ghost" data-action="undo-ai">直前の AI の変更を戻す</button>
+    ${rows}
   </section>`;
 }
 
@@ -663,6 +729,7 @@ async function onSubmit(kind: string): Promise<void> {
   if (kind === "travel") return saveTravelForm();
   if (kind === "settings") return saveSettingsForm();
   if (kind === "login") return loginForm();
+  if (kind === "mcp-token") return saveMcpTokenForm();
 }
 
 async function saveBlockForm(): Promise<void> {
@@ -799,23 +866,41 @@ async function saveSettingsForm(): Promise<void> {
   showToast("保存しました");
 }
 
+async function saveMcpTokenForm(): Promise<void> {
+  const label = value("mcp-label").trim();
+  const scope = value("mcp-scope");
+  if (!label || label.length > 80) return showToast("名前は1〜80文字にしてください");
+  if (scope !== "read" && scope !== "write") return showToast("権限を選び直してください");
+  setBusy(true);
+  const result = await createMcpToken(label, scope);
+  setBusy(false);
+  if (!result.ok) return showToast(result.error);
+  emit();
+  showToast("トークンを作りました。今だけ全文が見えます");
+}
+
 async function loginForm(): Promise<void> {
   const email = value("auth-email").trim();
   const password = value("auth-password");
   state.authEmail = email;
   if (!email || !password) return showToast("メールとパスワードを入れてください");
+  if (state.authMode === "signup" && password.length < 6) return showToast("パスワードは6文字以上にしてください");
   setBusy(true);
-  const result = await signInPassword(email, password);
+  const result = state.authMode === "signup" ? await signUpPassword(email, password) : await signInPassword(email, password);
   setBusy(false);
   if (!result.ok) {
     state.authNotice = result.error;
     emit();
     return;
   }
+  if (!state.email) {
+    emit();
+    return;
+  }
   state.authNotice = null;
   state.pendingAutoScroll = true;
   setScreen("calendar");
-  showToast("ログインしました");
+  showToast(state.authMode === "signup" ? "登録しました" : "ログインしました");
 }
 
 async function addMark(type: WakeSleepType, date: string, minutes: number): Promise<void> {
@@ -1094,6 +1179,21 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     showToast("サンプルに戻しました");
     return;
   }
+  if (action === "auth-mode") {
+    state.authMode = el.dataset.mode === "signup" ? "signup" : "login";
+    state.authNotice = null;
+    emit();
+    return;
+  }
+  if (action === "undo-ai") {
+    setBusy(true);
+    const result = await undoLastAiChange();
+    setBusy(false);
+    if (!result.ok) return showToast(result.error);
+    emit();
+    showToast(result.summary ?? "直前の変更を戻しました");
+    return;
+  }
   if (action === "magic") {
     const email = value("auth-email").trim();
     state.authEmail = email;
@@ -1114,6 +1214,34 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   if (action === "reload") {
     await reloadSilent();
     showToast(state.connected ? "読み直しました" : "読み直せませんでした");
+    return;
+  }
+  if (action === "copy-mcp-token") {
+    const token = state.mcpFreshToken;
+    if (!token) return;
+    try {
+      await navigator.clipboard.writeText(token);
+      showToast("コピーしました");
+    } catch {
+      showToast("コピーできませんでした。トークンを長押しして選択してください");
+    }
+    return;
+  }
+  if (action === "dismiss-mcp-token") {
+    dismissMcpToken();
+    emit();
+    return;
+  }
+  if (action === "revoke-mcp-token") {
+    const id = el.dataset.id ?? "";
+    if (!armDelete(`mcp:${id}`)) return;
+    setBusy(true);
+    const result = await revokeMcpToken(id);
+    setBusy(false);
+    state.pendingDelete = null;
+    if (!result.ok) return showToast(result.error);
+    emit();
+    showToast("取り消しました");
   }
 }
 

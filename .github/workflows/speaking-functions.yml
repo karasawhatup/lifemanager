@@ -90,4 +90,5 @@ jobs:
           fi
           supabase functions deploy conversation-reply --yes --remote="$SUPABASE_PROJECT_REF"
           supabase functions deploy speech-token --yes --remote="$SUPABASE_PROJECT_REF"
-          echo "conversation-reply と speech-token をデプロイしました。秘密の値はログに残していません。"
+          supabase functions deploy account --yes --remote="$SUPABASE_PROJECT_REF"
+          echo "conversation-reply と speech-token と account をデプロイしました。秘密の値はログに残していません。"

@@ -1,4 +1,6 @@
 import { isResponse, json, preflight, requireUser } from "../_shared/auth.ts";
+import { decideAzure, isOwnerAccount, MIGRATION_HINT, tokyoDay } from "../_shared/policy.ts";
+import { consumeDaily, ServerDataError } from "../_shared/server-db.ts";
 
 Deno.serve(async (req) => {
   const early = preflight(req);
@@ -7,6 +9,19 @@ Deno.serve(async (req) => {
 
   const user = await requireUser(req);
   if (isResponse(user)) return user;
+
+  const decision = decideAzure({ isOwner: isOwnerAccount(user.appMetadata), count: 0 });
+  if (!decision.ok && decision.status === 403) return json({ error: decision.error }, 403);
+  try {
+    const allowed = await consumeDaily(user.id, "azure", tokyoDay(new Date()), decision.ok ? decision.limit : 0);
+    if (!allowed) {
+      const again = decideAzure({ isOwner: true, count: decision.ok ? decision.limit : 1 });
+      return json({ error: again.ok ? "発音の採点は今日の上限に達しました。日本時間の日付が変わると戻ります。" : again.error }, 429);
+    }
+  } catch (err) {
+    if (err instanceof ServerDataError && err.kind === "missing") return json({ error: MIGRATION_HINT }, 503);
+    return json({ error: "今日の回数を確認できませんでした。しばらく待ってからもう一度試してください。" }, 503);
+  }
 
   const key = (Deno.env.get("AZURE_SPEECH_KEY") ?? "").trim();
   const region = (Deno.env.get("AZURE_SPEECH_REGION") ?? "").trim().toLowerCase();

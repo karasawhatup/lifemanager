@@ -22,8 +22,10 @@ export function isResponse(value: unknown): value is Response {
   return value instanceof Response;
 }
 
-/** ログイン中のユーザーだけ通す。service_role は使わない。 */
-export async function requireUser(req: Request): Promise<{ id: string } | Response> {
+export type AuthedUser = { id: string; appMetadata: unknown };
+
+/** ログイン中のユーザーだけ通す。鍵そのものは返さない。 */
+export async function requireUser(req: Request): Promise<AuthedUser | Response> {
   const header = req.headers.get("Authorization") ?? "";
   const jwt = header.replace(/^Bearer\s+/i, "").trim();
   if (!jwt || jwt === "undefined") return json({ error: "ログインが必要です" }, 401);
@@ -38,13 +40,14 @@ export async function requireUser(req: Request): Promise<{ id: string } | Respon
   });
   const { data, error } = await supabase.auth.getUser(jwt);
   if (error || !data.user) return json({ error: "ログインが必要です" }, 401);
-  return { id: data.user.id };
+  return { id: data.user.id, appMetadata: data.user.app_metadata ?? {} };
 }
 
 export function clipError(text: string): string {
   return text
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, "[hidden]")
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[hidden]")
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}/g, "[hidden]")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 280);
