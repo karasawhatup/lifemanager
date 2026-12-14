@@ -1,0 +1,254 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeWeekdays, type Preset } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import type {
+  HabitInput,
+  HabitStatus,
+  HabitTask,
+  LifeLog,
+  LogInput,
+  LongProject,
+  Milestone,
+  MilestoneInput,
+  MilestoneKind,
+  MilestoneStatus,
+  ProjectInput,
+  ProjectStatus,
+  TrackBundle,
+  TrackSource,
+} from "./types";
+
+export type TrackResult<T> = { ok: true; data: T } | { ok: false; error: string; missing: boolean };
+
+function messageOf(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
+  return "";
+}
+
+export function isMissingTable(raw: string): boolean {
+  return /schema cache|does not exist|PGRST205|Could not find the table/i.test(raw);
+}
+
+export function trackError(err: unknown): string {
+  const raw = messageOf(err);
+  if (isMissingTable(raw)) {
+    return "長期プロジェクトと習慣の表がまだありません。Supabase の SQL Editor で life_tracks.sql を一度実行してください";
+  }
+  if (/long_projects_target/i.test(raw)) return "目標は指標名と数値をセットで入れてください";
+  if (/long_projects_dates/i.test(raw)) return "期限は開始日以降にしてください";
+  if (/project_milestones_parent|project_milestones_owner/i.test(raw)) return "節目は同じプロジェクトの中に置いてください";
+  if (/habit_tasks_weekdays/i.test(raw)) return "曜日を1つ以上選んでください";
+  if (/habit_tasks_project|life_logs_project|life_logs_habit|life_logs_one_subject/i.test(raw)) {
+    return "記録は自分の習慣かプロジェクトのどちらかに付けてください";
+  }
+  if (/JWT|session/i.test(raw)) return "ログインの期限が切れました。もう一度ログインしてください";
+  if (/Failed to fetch|NetworkError|network/i.test(raw)) return "ネットワークに接続できません";
+  return "保存できませんでした。少し待ってからもう一度試してください";
+}
+
+function sourceOf(value: unknown): TrackSource {
+  return value === "bot" ? "bot" : "app";
+}
+
+function text(value: unknown): string | null {
+  if (value == null) return null;
+  const raw = String(value).trim();
+  return raw.length ? raw : null;
+}
+
+function num(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+function presetOf(value: unknown): Preset {
+  if (value === "study" || value === "workout" || value === "meal" || value === "work" || value === "custom") return value;
+  return "custom";
+}
+
+function projectStatus(value: unknown): ProjectStatus {
+  if (value === "paused" || value === "done" || value === "active") return value;
+  return "active";
+}
+
+function habitStatus(value: unknown): HabitStatus {
+  return value === "paused" ? "paused" : "active";
+}
+
+function kindOf(value: unknown): MilestoneKind {
+  return value === "subtask" ? "subtask" : "milestone";
+}
+
+function itemStatus(value: unknown): MilestoneStatus {
+  return value === "done" ? "done" : "open";
+}
+
+export function asProject(row: Record<string, unknown>): LongProject {
+  return {
+    id: String(row.id),
+    title: String(row.title ?? ""),
+    goal: String(row.goal ?? ""),
+    start_date: text(row.start_date),
+    end_date: text(row.end_date),
+    status: projectStatus(row.status),
+    target_metric: text(row.target_metric),
+    target_unit: text(row.target_unit),
+    target_value: num(row.target_value),
+    notes: text(row.notes),
+    source: sourceOf(row.source),
+    created_by: text(row.created_by),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export function asMilestone(row: Record<string, unknown>): Milestone {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    parent_id: text(row.parent_id),
+    title: String(row.title ?? ""),
+    kind: kindOf(row.kind),
+    due_date: text(row.due_date),
+    status: itemStatus(row.status),
+    progress: Math.min(100, Math.max(0, Math.round(Number(row.progress ?? 0)))),
+    sort_order: Number(row.sort_order ?? 0),
+    notes: text(row.notes),
+    source: sourceOf(row.source),
+    created_by: text(row.created_by),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export function asHabit(row: Record<string, unknown>): HabitTask {
+  const days = Array.isArray(row.weekdays) ? normalizeWeekdays(row.weekdays.map(Number)) : [];
+  return {
+    id: String(row.id),
+    title: String(row.title ?? ""),
+    preset: presetOf(row.preset),
+    weekdays: days.length ? days : [0, 1, 2, 3, 4, 5, 6],
+    project_id: text(row.project_id),
+    notes: text(row.notes),
+    status: habitStatus(row.status),
+    source: sourceOf(row.source),
+    created_by: text(row.created_by),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export function asLog(row: Record<string, unknown>): LifeLog {
+  return {
+    id: String(row.id),
+    logged_on: String(row.logged_on ?? "").slice(0, 10),
+    project_id: text(row.project_id),
+    habit_id: text(row.habit_id),
+    metric_name: String(row.metric_name ?? ""),
+    value: num(row.value),
+    unit: text(row.unit),
+    memo: text(row.memo),
+    group_key: text(row.group_key),
+    source: sourceOf(row.source),
+    created_by: text(row.created_by),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+function fail(err: unknown): TrackResult<never> {
+  const raw = messageOf(err);
+  return { ok: false, error: trackError(err), missing: isMissingTable(raw) };
+}
+
+export async function fetchBundle(sb: SupabaseClient): Promise<TrackResult<TrackBundle>> {
+  const [projects, milestones, habits, logs] = await Promise.all([
+    sb.from("long_projects").select("*").order("updated_at", { ascending: false }).limit(200),
+    sb.from("project_milestones").select("*").order("sort_order").limit(500),
+    sb.from("habit_tasks").select("*").order("created_at").limit(200),
+    sb.from("life_logs").select("*").order("logged_on", { ascending: false }).limit(4000),
+  ]);
+  const error = projects.error || milestones.error || habits.error || logs.error;
+  if (error) return fail(error);
+  return {
+    ok: true,
+    data: {
+      projects: ((projects.data ?? []) as Record<string, unknown>[]).map(asProject),
+      milestones: ((milestones.data ?? []) as Record<string, unknown>[]).map(asMilestone),
+      habits: ((habits.data ?? []) as Record<string, unknown>[]).map(asHabit),
+      logs: ((logs.data ?? []) as Record<string, unknown>[]).map(asLog),
+    },
+  };
+}
+
+const STAMP = { source: "app", created_by: "app" };
+
+export async function insertProject(sb: SupabaseClient, input: ProjectInput): Promise<TrackResult<LongProject>> {
+  const { data, error } = await sb.from("long_projects").insert({ ...input, ...STAMP }).select("*").single();
+  if (error) return fail(error);
+  return { ok: true, data: asProject(data as Record<string, unknown>) };
+}
+
+export async function patchProject(sb: SupabaseClient, id: string, input: ProjectInput): Promise<TrackResult<LongProject>> {
+  const { data, error } = await sb.from("long_projects").update(input).eq("id", id).select("*").single();
+  if (error) return fail(error);
+  return { ok: true, data: asProject(data as Record<string, unknown>) };
+}
+
+export async function removeProject(sb: SupabaseClient, id: string): Promise<TrackResult<true>> {
+  const { error } = await sb.from("long_projects").delete().eq("id", id);
+  if (error) return fail(error);
+  return { ok: true, data: true };
+}
+
+export async function insertMilestone(sb: SupabaseClient, input: MilestoneInput & { sort_order: number }): Promise<TrackResult<Milestone>> {
+  const { data, error } = await sb.from("project_milestones").insert({ ...input, ...STAMP }).select("*").single();
+  if (error) return fail(error);
+  return { ok: true, data: asMilestone(data as Record<string, unknown>) };
+}
+
+export async function patchMilestone(
+  sb: SupabaseClient,
+  id: string,
+  input: Partial<Pick<Milestone, "title" | "due_date" | "status" | "progress" | "notes">>,
+): Promise<TrackResult<Milestone>> {
+  const { data, error } = await sb.from("project_milestones").update(input).eq("id", id).select("*").single();
+  if (error) return fail(error);
+  return { ok: true, data: asMilestone(data as Record<string, unknown>) };
+}
+
+export async function removeMilestone(sb: SupabaseClient, id: string): Promise<TrackResult<true>> {
+  const { error } = await sb.from("project_milestones").delete().eq("id", id);
+  if (error) return fail(error);
+  return { ok: true, data: true };
+}
+
+export async function insertHabit(sb: SupabaseClient, input: HabitInput): Promise<TrackResult<HabitTask>> {
+  const { data, error } = await sb.from("habit_tasks").insert({ ...input, ...STAMP }).select("*").single();
+  if (error) return fail(error);
+  return { ok: true, data: asHabit(data as Record<string, unknown>) };
+}
+
+export async function patchHabit(sb: SupabaseClient, id: string, input: HabitInput): Promise<TrackResult<HabitTask>> {
+  const { data, error } = await sb.from("habit_tasks").update(input).eq("id", id).select("*").single();
+  if (error) return fail(error);
+  return { ok: true, data: asHabit(data as Record<string, unknown>) };
+}
+
+export async function removeHabit(sb: SupabaseClient, id: string): Promise<TrackResult<true>> {
+  const { error } = await sb.from("habit_tasks").delete().eq("id", id);
+  if (error) return fail(error);
+  return { ok: true, data: true };
+}
+
+export async function insertLogs(sb: SupabaseClient, rows: LogInput[]): Promise<TrackResult<LifeLog[]>> {
+  const { data, error } = await sb.from("life_logs").insert(rows.map((row) => ({ ...row, ...STAMP }))).select("*");
+  if (error) return fail(error);
+  return { ok: true, data: ((data ?? []) as Record<string, unknown>[]).map(asLog) };
+}
+
+export async function removeLogs(sb: SupabaseClient, ids: string[]): Promise<TrackResult<true>> {
+  const { error } = await sb.from("life_logs").delete().in("id", ids);
+  if (error) return fail(error);
+  return { ok: true, data: true };
+}

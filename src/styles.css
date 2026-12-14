@@ -127,6 +127,22 @@ button:disabled { opacity: 0.55; }
   color: var(--faint);
   font-size: 11px;
 }
+.track-summary {
+  display: grid;
+  gap: 8px;
+  margin: 4px 16px 8px;
+}
+.track-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.track-link strong { display: block; font-size: 13px; font-weight: 600; }
+.track-link span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .icon-btn, .arrow, .today-btn {
   width: 44px;
   height: 44px;

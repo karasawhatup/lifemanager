@@ -1,0 +1,767 @@
+import { eq, gte, lt } from "./db.ts";
+import { defined, deleteOwned, getOwned, insertOwned, listOwned, listed, ok, updateOwned } from "./query.ts";
+import type { Tool } from "./tool.ts";
+import {
+  CHECKIN_METRIC,
+  CHECKIN_UNIT,
+  FIELD_LIMITS,
+  HABIT_STATUSES,
+  MILESTONE_KINDS,
+  MILESTONE_STATUSES,
+  PRESETS,
+  PROJECT_STATUSES,
+  REFLECTION_METRIC,
+  addDays,
+  currentStreak,
+  checkedDates,
+  normalizeWeekdays,
+  projectProgress,
+  scheduleLabel,
+  type HabitLike,
+  type LogLike,
+  type MilestoneLike,
+  type ProjectLike,
+} from "./tracks-logic.ts";
+import {
+  ToolError,
+  optionalEnum,
+  optionalText,
+  readLimit,
+  readText,
+  readUuid,
+  requireConfirm,
+  requireDate,
+  tokyoDate,
+  type Json,
+} from "./validate.ts";
+import type { Row } from "./db.ts";
+
+const MARK = "追加した行は source=app、created_by=mcp です。 / Rows use source=app and created_by=mcp.";
+
+const confirm = {
+  type: "boolean",
+  const: true,
+  description: "本当に削除するときだけ true / Must be true to delete",
+};
+const limitProp = { type: "integer", minimum: 1, maximum: 200, description: "最大件数。省略時は50 / Max rows, default 50" };
+const idProp = { type: "string", format: "uuid", description: "対象の id / Row id" };
+const dateProp = { type: "string", description: "東京の日付 YYYY-MM-DD / Tokyo calendar date" };
+const notesProp = { type: ["string", "null"], description: "メモ。空なら null / Notes, or null to clear" };
+const weekdaysProp = {
+  type: "array",
+  items: { type: "integer", minimum: 0, maximum: 6 },
+  minItems: 1,
+  maxItems: 7,
+  description: "0=日 … 6=土。毎日は 0 から 6 を全部 / 0=Sun through 6=Sat. Every day is all seven",
+};
+
+const entryShape = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    date: dateProp,
+    habit_id: { type: "string", format: "uuid", description: "習慣の id。project_id とは同時に付けない / Habit id. Do not also set project_id" },
+    project_id: { type: "string", format: "uuid", description: "長期プロジェクトの id。habit_id とは同時に付けない / Project id. Do not also set habit_id" },
+    metric_name: { type: "string", description: "指標の名前。科目、種目、食べたもの、チェックイン、振り返り / Metric name" },
+    value: { type: ["number", "null"], description: "数値。メモだけの振り返りは null / Number, or null for a note" },
+    unit: { type: ["string", "null"], description: "単位。分、回、kg、kcal など / Unit such as 分, 回, kg, kcal" },
+    memo: { type: ["string", "null"], description: "メモ。セット番号や内容 / Memo, set label, or what was done" },
+    group_key: { type: ["string", "null"], format: "uuid", description: "同じ操作の行を束ねる uuid。省略可 / Optional uuid shared by rows from one action" },
+  },
+  required: ["date", "metric_name"],
+};
+
+function schema(properties: Record<string, unknown>, required: string[]): Record<string, unknown> {
+  return { type: "object", additionalProperties: false, properties, required };
+}
+
+function has(args: Json, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(args, key);
+}
+
+function readNumber(value: unknown, key: string, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) {
+    throw new ToolError(`${key} は ${min} から ${max} の数値です / ${key} must be a number from ${min} to ${max}`);
+  }
+  return Math.round(value * 100) / 100;
+}
+
+function optionalNumber(args: Json, key: string, min: number, max: number): number | null | undefined {
+  if (!has(args, key)) return undefined;
+  if (args[key] === null) return null;
+  return readNumber(args[key], key, min, max);
+}
+
+function nullableUuid(args: Json, key: string): string | null | undefined {
+  if (!has(args, key)) return undefined;
+  if (args[key] === null) return null;
+  return readUuid(args, key);
+}
+
+function readWeekdays(value: unknown): number[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 7) {
+    throw new ToolError("weekdays は 0（日）から 6（土）を1つ以上です / weekdays are integers 0 (Sun) through 6 (Sat)");
+  }
+  const days: number[] = [];
+  for (const day of value) {
+    if (typeof day !== "number" || !Number.isInteger(day) || day < 0 || day > 6) {
+      throw new ToolError("weekdays は 0（日）から 6（土）です / weekdays are integers 0 (Sun) through 6 (Sat)");
+    }
+    if (!days.includes(day)) days.push(day);
+  }
+  days.sort((a, b) => a - b);
+  return days;
+}
+
+function assertTarget(metric: string | null, value: number | null): void {
+  const hasMetric = metric != null && metric.trim() !== "";
+  if (hasMetric !== (value != null)) {
+    throw new ToolError("目標は指標名と数値をセットで入れてください。消すときは両方 null です / Set target_metric and target_value together, or clear both with null.");
+  }
+}
+
+function assertDates(start: string | null, end: string | null): void {
+  if (start && end && end < start) {
+    throw new ToolError("期限は開始日以降です / end_date must be on or after start_date");
+  }
+}
+
+function textOrNull(value: unknown): string | null {
+  if (value == null) return null;
+  const text = String(value).trim();
+  return text.length ? text : null;
+}
+
+function numOrNull(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+function asProject(row: Row): ProjectLike {
+  return {
+    id: String(row.id),
+    title: String(row.title ?? ""),
+    status: String(row.status ?? "active"),
+    target_metric: textOrNull(row.target_metric),
+    target_unit: textOrNull(row.target_unit),
+    target_value: numOrNull(row.target_value),
+  };
+}
+
+function asMilestone(row: Row): MilestoneLike {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    parent_id: row.parent_id == null ? null : String(row.parent_id),
+    title: String(row.title ?? ""),
+    status: String(row.status ?? "open"),
+    progress: Number(row.progress ?? 0),
+    due_date: row.due_date == null ? null : String(row.due_date),
+  };
+}
+
+function asHabit(row: Row): HabitLike {
+  const weekdays = Array.isArray(row.weekdays) ? normalizeWeekdays(row.weekdays.map(Number)) : [0, 1, 2, 3, 4, 5, 6];
+  return {
+    id: String(row.id),
+    title: String(row.title ?? ""),
+    status: String(row.status ?? "active"),
+    weekdays: weekdays.length ? weekdays : [0, 1, 2, 3, 4, 5, 6],
+    project_id: row.project_id == null ? null : String(row.project_id),
+  };
+}
+
+function asLog(row: Row): LogLike & { id: string; group_key: string | null; memo: string | null } {
+  return {
+    id: String(row.id),
+    logged_on: String(row.logged_on),
+    project_id: row.project_id == null ? null : String(row.project_id),
+    habit_id: row.habit_id == null ? null : String(row.habit_id),
+    metric_name: String(row.metric_name ?? ""),
+    value: numOrNull(row.value),
+    unit: textOrNull(row.unit),
+    memo: textOrNull(row.memo),
+    group_key: row.group_key == null ? null : String(row.group_key),
+  };
+}
+
+function publicEntry(
+  row: ReturnType<typeof asLog>,
+  habits: Map<string, Row>,
+  projects: Map<string, Row>,
+): Record<string, unknown> {
+  const habit = row.habit_id ? habits.get(row.habit_id) : undefined;
+  const project = row.project_id ? projects.get(row.project_id) : undefined;
+  const linked = habit?.project_id ? projects.get(String(habit.project_id)) : undefined;
+  return {
+    id: row.id,
+    date: row.logged_on,
+    metric_name: row.metric_name,
+    value: row.value,
+    unit: row.unit,
+    memo: row.memo,
+    habit_id: row.habit_id,
+    project_id: row.project_id,
+    group_key: row.group_key,
+    habit_title: habit ? String(habit.title ?? "") : null,
+    project_title: project ? String(project.title ?? "") : linked ? String(linked.title ?? "") : null,
+    preset: habit ? String(habit.preset ?? "custom") : null,
+  };
+}
+
+async function ownedMaps(ctx: Parameters<Tool["handle"]>[1]): Promise<{ habits: Map<string, Row>; projects: Map<string, Row> }> {
+  const [habits, projects] = await Promise.all([
+    listOwned(ctx, "habit_tasks", [], [{ column: "created_at", ascending: true }], 200),
+    listOwned(ctx, "long_projects", [], [{ column: "created_at", ascending: true }], 200),
+  ]);
+  return {
+    habits: new Map(habits.map((row) => [String(row.id), row])),
+    projects: new Map(projects.map((row) => [String(row.id), row])),
+  };
+}
+
+function assertRange(from: string, to: string): void {
+  if (to < from) throw new ToolError("to は from 以降です / to must be on or after from");
+  let count = 0;
+  let cursor = from;
+  while (cursor <= to) {
+    count += 1;
+    if (count > 120) throw new ToolError("期間は120日までです / The range is at most 120 days");
+    cursor = addDays(cursor, 1);
+  }
+}
+
+const ENTRY_KEYS = new Set(["date", "habit_id", "project_id", "metric_name", "value", "unit", "memo", "group_key"]);
+
+function readEntry(value: unknown, index: number): Row {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ToolError(`entries[${index}] はオブジェクトです / entries[${index}] must be an object`);
+  }
+  const args = value as Json;
+  for (const key of Object.keys(args)) {
+    if (!ENTRY_KEYS.has(key)) throw new ToolError(`未知の項目 ${key} は使えません / Unknown field ${key}`);
+  }
+  const habitId = typeof args.habit_id === "string" ? readUuid(args, "habit_id") : null;
+  const projectId = typeof args.project_id === "string" ? readUuid(args, "project_id") : null;
+  if ((habitId == null) === (projectId == null)) {
+    throw new ToolError("各行は habit_id か project_id のどちらか一方です / Each entry needs exactly one of habit_id or project_id");
+  }
+  const metric = readText(args, "metric_name", 1, FIELD_LIMITS.metric);
+  const amount = has(args, "value") && args.value != null ? readNumber(args.value, "value", 0, FIELD_LIMITS.value) : null;
+  const unit = optionalText(args, "unit", FIELD_LIMITS.unit) ?? null;
+  const memo = optionalText(args, "memo", FIELD_LIMITS.memo) ?? null;
+  const group = nullableUuid(args, "group_key") ?? null;
+  return {
+    logged_on: requireDate(args, "date"),
+    habit_id: habitId,
+    project_id: projectId,
+    metric_name: metric,
+    value: amount,
+    unit,
+    memo,
+    group_key: group,
+    source: "app",
+    created_by: "mcp",
+  };
+}
+
+export const trackTools: Tool[] = [
+  {
+    name: "list_long_projects",
+    description: "長期プロジェクトを読む。資格や学期の目標。 / List long projects such as a qualification or a semester goal.",
+    scope: "read",
+    inputSchema: schema(
+      {
+        status: { type: "string", enum: [...PROJECT_STATUSES], description: "active / paused / done" },
+        limit: limitProp,
+      },
+      [],
+    ),
+    async handle(args, ctx) {
+      const filters = [];
+      const status = optionalEnum(args, "status", PROJECT_STATUSES);
+      if (status) filters.push(eq("status", status));
+      const limit = readLimit(args, 50, 200);
+      const rows = await listOwned(ctx, "long_projects", filters, [{ column: "updated_at", ascending: false }], limit);
+      return listed(rows, limit);
+    },
+  },
+  {
+    name: "get_long_project",
+    description: "長期プロジェクトを1件読む。節目、つながった習慣、全体の進み具合、習慣が目標へ足した量を含む。 / Get one long project with milestones, linked habits, overall progress, and habit contribution.",
+    scope: "read",
+    inputSchema: schema({ id: idProp }, ["id"]),
+    async handle(args, ctx) {
+      const project = await getOwned(ctx, "long_projects", readUuid(args));
+      const projectId = String(project.id);
+      const [milestones, habits, projectLogs] = await Promise.all([
+        listOwned(ctx, "project_milestones", [eq("project_id", projectId)], [{ column: "sort_order", ascending: true }], 200),
+        listOwned(ctx, "habit_tasks", [eq("project_id", projectId)], [{ column: "created_at", ascending: true }], 50),
+        listOwned(ctx, "life_logs", [eq("project_id", projectId)], [{ column: "logged_on", ascending: false }], 500),
+      ]);
+      const habitLogs: Row[] = [];
+      for (const habit of habits) {
+        const rows = await listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 500);
+        habitLogs.push(...rows);
+      }
+      const logs = [...projectLogs, ...habitLogs].map(asLog);
+      const progress = projectProgress({
+        project: asProject(project),
+        milestones: milestones.map(asMilestone),
+        habits: habits.map(asHabit),
+        logs,
+      });
+      const partial = projectLogs.length >= 500 || habitLogs.length >= 500;
+      return ok({
+        project,
+        milestones,
+        habits,
+        progress,
+        partial,
+        note: partial ? "記録が多いので合計は新しい方だけです / Totals use the newest rows only." : undefined,
+      });
+    },
+  },
+  {
+    name: "create_long_project",
+    description: `長期プロジェクトを追加する。目標の指標名と数値はセット。${MARK} / Create a long project. target_metric and target_value are a pair.`,
+    scope: "write",
+    inputSchema: schema(
+      {
+        title: { type: "string", description: "1〜120文字 / Title" },
+        goal: { type: "string", description: "目標の文章。省略可 / Goal text" },
+        start_date: { ...dateProp, type: ["string", "null"] },
+        end_date: { ...dateProp, type: ["string", "null"], description: "期限 / Deadline" },
+        status: { type: "string", enum: [...PROJECT_STATUSES] },
+        target_metric: { type: ["string", "null"], description: "合計したい指標名。例: 英語 / Metric to sum, e.g. 英語" },
+        target_unit: { type: ["string", "null"], description: "単位。例: 分 / Unit, e.g. 分" },
+        target_value: { type: ["number", "null"], description: "目標の数値 / Target number" },
+        notes: notesProp,
+      },
+      ["title"],
+    ),
+    async handle(args, ctx) {
+      const metric = optionalText(args, "target_metric", FIELD_LIMITS.metric) ?? null;
+      const value = optionalNumber(args, "target_value", 0.01, FIELD_LIMITS.value) ?? null;
+      assertTarget(metric, value);
+      const start = args.start_date == null ? null : requireDate(args, "start_date");
+      const end = args.end_date == null ? null : requireDate(args, "end_date");
+      assertDates(start, end);
+      const row = await insertOwned(ctx, "long_projects", {
+        title: readText(args, "title", 1, FIELD_LIMITS.title),
+        goal: optionalText(args, "goal", FIELD_LIMITS.goal) ?? "",
+        start_date: start,
+        end_date: end,
+        status: optionalEnum(args, "status", PROJECT_STATUSES) ?? "active",
+        target_metric: metric,
+        target_unit: optionalText(args, "target_unit", FIELD_LIMITS.unit) ?? null,
+        target_value: value,
+        notes: optionalText(args, "notes", FIELD_LIMITS.notes) ?? null,
+        source: "app",
+        created_by: "mcp",
+      });
+      return ok(row);
+    },
+  },
+  {
+    name: "update_long_project",
+    description: "長期プロジェクトを更新する。渡した項目だけ変わる。目標を消すときは target_metric と target_value を両方 null。 / Update a long project. Only fields you send change. Clear a target by nulling both metric and value.",
+    scope: "write",
+    inputSchema: schema(
+      {
+        id: idProp,
+        title: { type: "string" },
+        goal: { type: "string" },
+        start_date: { type: ["string", "null"] },
+        end_date: { type: ["string", "null"] },
+        status: { type: "string", enum: [...PROJECT_STATUSES] },
+        target_metric: { type: ["string", "null"] },
+        target_unit: { type: ["string", "null"] },
+        target_value: { type: ["number", "null"] },
+        notes: notesProp,
+      },
+      ["id"],
+    ),
+    async handle(args, ctx) {
+      const current = await getOwned(ctx, "long_projects", readUuid(args));
+      const metric = has(args, "target_metric") ? (optionalText(args, "target_metric", FIELD_LIMITS.metric) ?? null) : textOrNull(current.target_metric);
+      const value = has(args, "target_value") ? (optionalNumber(args, "target_value", 0.01, FIELD_LIMITS.value) ?? null) : numOrNull(current.target_value);
+      if (has(args, "target_metric") || has(args, "target_value")) assertTarget(metric, value);
+      const start = has(args, "start_date") ? (args.start_date == null ? null : requireDate(args, "start_date")) : textOrNull(current.start_date);
+      const end = has(args, "end_date") ? (args.end_date == null ? null : requireDate(args, "end_date")) : textOrNull(current.end_date);
+      assertDates(start, end);
+      const row = await updateOwned(ctx, "long_projects", readUuid(args), defined({
+        title: has(args, "title") ? readText(args, "title", 1, FIELD_LIMITS.title) : undefined,
+        goal: has(args, "goal") ? (optionalText(args, "goal", FIELD_LIMITS.goal) ?? "") : undefined,
+        start_date: has(args, "start_date") ? start : undefined,
+        end_date: has(args, "end_date") ? end : undefined,
+        status: optionalEnum(args, "status", PROJECT_STATUSES),
+        target_metric: has(args, "target_metric") ? metric : undefined,
+        target_unit: has(args, "target_unit") ? (optionalText(args, "target_unit", FIELD_LIMITS.unit) ?? null) : undefined,
+        target_value: has(args, "target_value") ? value : undefined,
+        notes: optionalText(args, "notes", FIELD_LIMITS.notes),
+      }));
+      return ok(row);
+    },
+  },
+  {
+    name: "delete_long_project",
+    description: "長期プロジェクトを削除する。節目、記録、つながった習慣が残っているときは拒否する。先にそれらを消すか外す。confirm が true のときだけ。 / Delete a long project only when it has no milestones, logs, or linked habits, and confirm is true.",
+    scope: "write",
+    inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
+    async handle(args, ctx) {
+      requireConfirm(args);
+      const id = readUuid(args);
+      await getOwned(ctx, "long_projects", id);
+      const [milestones, logs, habits] = await Promise.all([
+        listOwned(ctx, "project_milestones", [eq("project_id", id)], [], 1),
+        listOwned(ctx, "life_logs", [eq("project_id", id)], [], 1),
+        listOwned(ctx, "habit_tasks", [eq("project_id", id)], [], 1),
+      ]);
+      if (milestones.length || logs.length || habits.length) {
+        throw new ToolError("先に節目と記録を消し、習慣の project_id を外してください / Delete milestones and logs, and unlink habits, before deleting the project.");
+      }
+      return ok(await deleteOwned(ctx, "long_projects", id));
+    },
+  },
+  {
+    name: "list_milestones",
+    description: "長期プロジェクトの節目とサブタスクを読む。 / List milestones and subtasks for one long project.",
+    scope: "read",
+    inputSchema: schema({ project_id: idProp, limit: limitProp }, ["project_id"]),
+    async handle(args, ctx) {
+      const limit = readLimit(args, 50, 200);
+      const rows = await listOwned(
+        ctx,
+        "project_milestones",
+        [eq("project_id", readUuid(args, "project_id"))],
+        [{ column: "sort_order", ascending: true }, { column: "due_date", ascending: true }],
+        limit,
+      );
+      return listed(rows, limit);
+    },
+  },
+  {
+    name: "create_milestone",
+    description: `節目またはサブタスクを追加する。parent_id があるときはサブタスク。${MARK} / Create a milestone, or a subtask when parent_id is set.`,
+    scope: "write",
+    inputSchema: schema(
+      {
+        project_id: idProp,
+        parent_id: { type: ["string", "null"], format: "uuid", description: "親の節目。サブタスクのときだけ / Parent milestone for a subtask" },
+        title: { type: "string" },
+        kind: { type: "string", enum: [...MILESTONE_KINDS] },
+        due_date: { type: ["string", "null"] },
+        progress: { type: "integer", minimum: 0, maximum: 100 },
+        notes: notesProp,
+      },
+      ["project_id", "title"],
+    ),
+    async handle(args, ctx) {
+      const projectId = readUuid(args, "project_id");
+      await getOwned(ctx, "long_projects", projectId);
+      const parentId = nullableUuid(args, "parent_id") ?? null;
+      const kind = optionalEnum(args, "kind", MILESTONE_KINDS) ?? (parentId ? "subtask" : "milestone");
+      if (parentId) {
+        const parent = await getOwned(ctx, "project_milestones", parentId);
+        if (String(parent.project_id) !== projectId || parent.kind !== "milestone") {
+          throw new ToolError("parent_id は同じプロジェクトの節目です / parent_id must be a milestone in the same project");
+        }
+        if (kind !== "subtask") throw new ToolError("親がある行は subtask です / A row with parent_id is a subtask");
+      } else if (kind !== "milestone") {
+        throw new ToolError("サブタスクには parent_id が必要です / A subtask needs parent_id");
+      }
+      const progress = has(args, "progress") ? readNumber(args.progress, "progress", 0, 100) : 0;
+      if (!Number.isInteger(progress)) throw new ToolError("progress は 0 から 100 の整数です / progress is an integer from 0 to 100");
+      const row = await insertOwned(ctx, "project_milestones", {
+        project_id: projectId,
+        parent_id: parentId,
+        title: readText(args, "title", 1, 160),
+        kind,
+        due_date: args.due_date == null ? null : requireDate(args, "due_date"),
+        status: "open",
+        progress,
+        sort_order: Date.parse(ctx.now.toISOString()) % 1_000_000_000,
+        notes: optionalText(args, "notes", FIELD_LIMITS.notes) ?? null,
+        source: "app",
+        created_by: "mcp",
+      });
+      return ok(row);
+    },
+  },
+  {
+    name: "update_milestone",
+    description: "節目またはサブタスクを更新する。status を done にすると進捗は 100。 / Update a milestone or subtask. status done sets progress to 100.",
+    scope: "write",
+    inputSchema: schema(
+      {
+        id: idProp,
+        title: { type: "string" },
+        due_date: { type: ["string", "null"] },
+        status: { type: "string", enum: [...MILESTONE_STATUSES] },
+        progress: { type: "integer", minimum: 0, maximum: 100 },
+        notes: notesProp,
+      },
+      ["id"],
+    ),
+    async handle(args, ctx) {
+      const status = optionalEnum(args, "status", MILESTONE_STATUSES);
+      const progress = has(args, "progress") ? readNumber(args.progress, "progress", 0, 100) : undefined;
+      if (progress != null && !Number.isInteger(progress)) {
+        throw new ToolError("progress は 0 から 100 の整数です / progress is an integer from 0 to 100");
+      }
+      const row = await updateOwned(ctx, "project_milestones", readUuid(args), defined({
+        title: has(args, "title") ? readText(args, "title", 1, 160) : undefined,
+        due_date: has(args, "due_date") ? (args.due_date == null ? null : requireDate(args, "due_date")) : undefined,
+        status,
+        progress: status === "done" ? 100 : progress,
+        notes: optionalText(args, "notes", FIELD_LIMITS.notes),
+      }));
+      return ok(row);
+    },
+  },
+  {
+    name: "delete_milestone",
+    description: "節目またはサブタスクを1件削除する。サブタスクが残っている節目は拒否する。confirm が true のときだけ。 / Delete one milestone or subtask. A milestone with subtasks is refused. confirm must be true.",
+    scope: "write",
+    inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
+    async handle(args, ctx) {
+      requireConfirm(args);
+      const id = readUuid(args);
+      await getOwned(ctx, "project_milestones", id);
+      const kids = await listOwned(ctx, "project_milestones", [eq("parent_id", id)], [], 1);
+      if (kids.length) throw new ToolError("先にサブタスクを削除してください / Delete subtasks first");
+      return ok(await deleteOwned(ctx, "project_milestones", id));
+    },
+  },
+  {
+    name: "list_habits",
+    description: "習慣を読む。preset は学習・筋トレ・食事・バイト・自由の初期値で、記録の形は共通。 / List habits. preset only chooses the form defaults. Records share one shape.",
+    scope: "read",
+    inputSchema: schema(
+      {
+        status: { type: "string", enum: [...HABIT_STATUSES] },
+        project_id: { type: "string", format: "uuid", description: "この長期プロジェクトにつながった習慣 / Habits linked to this project" },
+        preset: { type: "string", enum: [...PRESETS] },
+        limit: limitProp,
+      },
+      [],
+    ),
+    async handle(args, ctx) {
+      const filters = [];
+      const status = optionalEnum(args, "status", HABIT_STATUSES);
+      const preset = optionalEnum(args, "preset", PRESETS);
+      if (status) filters.push(eq("status", status));
+      if (preset) filters.push(eq("preset", preset));
+      if (has(args, "project_id")) filters.push(eq("project_id", readUuid(args, "project_id")));
+      const limit = readLimit(args, 50, 200);
+      const rows = await listOwned(ctx, "habit_tasks", filters, [{ column: "created_at", ascending: true }], limit);
+      return listed(rows, limit);
+    },
+  },
+  {
+    name: "get_habit",
+    description: "習慣を1件読む。今日の実施と連続日数を含む。連続は、予定のある日に記録がある日を数える。振り返りだけでは実施にならない。 / Get one habit with today's check and streak. A reflection alone does not count.",
+    scope: "read",
+    inputSchema: schema({ id: idProp }, ["id"]),
+    async handle(args, ctx) {
+      const habit = await getOwned(ctx, "habit_tasks", readUuid(args));
+      const logs = await listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 400);
+      const today = tokyoDate(ctx.now);
+      const view = asHabit(habit);
+      const dates = checkedDates(logs.map(asLog), view.id);
+      return ok({
+        habit,
+        schedule: scheduleLabel(view.weekdays),
+        checked_today: dates.has(today),
+        streak: currentStreak(view.weekdays, dates, today),
+        today,
+      });
+    },
+  },
+  {
+    name: "create_habit",
+    description: `習慣を追加する。頻度は weekdays。project_id を付けると、その習慣の記録が長期プロジェクトの進捗に入る。preset は画面の初期値。${MARK} / Create a habit. weekdays is the schedule. project_id links its records to a long project. preset is only a form default.`,
+    scope: "write",
+    inputSchema: schema(
+      {
+        title: { type: "string" },
+        preset: { type: "string", enum: [...PRESETS], description: "study / workout / meal / work / custom" },
+        weekdays: weekdaysProp,
+        project_id: { type: ["string", "null"], format: "uuid" },
+        notes: notesProp,
+        status: { type: "string", enum: [...HABIT_STATUSES] },
+      },
+      ["title"],
+    ),
+    async handle(args, ctx) {
+      const projectId = nullableUuid(args, "project_id") ?? null;
+      if (projectId) await getOwned(ctx, "long_projects", projectId);
+      const row = await insertOwned(ctx, "habit_tasks", {
+        title: readText(args, "title", 1, FIELD_LIMITS.title),
+        preset: optionalEnum(args, "preset", PRESETS) ?? "custom",
+        weekdays: has(args, "weekdays") ? readWeekdays(args.weekdays) : [0, 1, 2, 3, 4, 5, 6],
+        project_id: projectId,
+        notes: optionalText(args, "notes", FIELD_LIMITS.notes) ?? null,
+        status: optionalEnum(args, "status", HABIT_STATUSES) ?? "active",
+        source: "app",
+        created_by: "mcp",
+      });
+      return ok(row);
+    },
+  },
+  {
+    name: "update_habit",
+    description: "習慣を更新する。project_id を null にすると長期プロジェクトから外れる。 / Update a habit. null project_id unlinks it from a long project.",
+    scope: "write",
+    inputSchema: schema(
+      {
+        id: idProp,
+        title: { type: "string" },
+        preset: { type: "string", enum: [...PRESETS] },
+        weekdays: weekdaysProp,
+        project_id: { type: ["string", "null"], format: "uuid" },
+        notes: notesProp,
+        status: { type: "string", enum: [...HABIT_STATUSES] },
+      },
+      ["id"],
+    ),
+    async handle(args, ctx) {
+      const projectId = nullableUuid(args, "project_id");
+      if (typeof projectId === "string") await getOwned(ctx, "long_projects", projectId);
+      const row = await updateOwned(ctx, "habit_tasks", readUuid(args), defined({
+        title: has(args, "title") ? readText(args, "title", 1, FIELD_LIMITS.title) : undefined,
+        preset: optionalEnum(args, "preset", PRESETS),
+        weekdays: has(args, "weekdays") ? readWeekdays(args.weekdays) : undefined,
+        project_id: projectId,
+        notes: optionalText(args, "notes", FIELD_LIMITS.notes),
+        status: optionalEnum(args, "status", HABIT_STATUSES),
+      }));
+      return ok(row);
+    },
+  },
+  {
+    name: "delete_habit",
+    description: "習慣を削除する。記録が残っているときは拒否する。先に記録を消す。confirm が true のときだけ。 / Delete a habit only when it has no records and confirm is true.",
+    scope: "write",
+    inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
+    async handle(args, ctx) {
+      requireConfirm(args);
+      const id = readUuid(args);
+      await getOwned(ctx, "habit_tasks", id);
+      const logs = await listOwned(ctx, "life_logs", [eq("habit_id", id)], [], 1);
+      if (logs.length) throw new ToolError("先にその習慣の記録を削除してください / Delete that habit's records first");
+      return ok(await deleteOwned(ctx, "habit_tasks", id));
+    },
+  },
+  {
+    name: "list_life_entries",
+    description:
+      "期間内の記録を、学習・筋トレ・食事・バイト・自由・プロジェクトをまたいで同じ形で返す。各行は date, metric_name, value, unit, memo。AI はこの形のまま横断して振り返れる。習慣の記録は habit_id、プロジェクト自身の記録は project_id。 / Read logs across every preset and long projects for a date range, in one shape: date, metric name, number, unit, memo.",
+    scope: "read",
+    inputSchema: schema(
+      {
+        from: dateProp,
+        to: dateProp,
+        habit_id: { type: "string", format: "uuid" },
+        project_id: { type: "string", format: "uuid" },
+        metric_name: { type: "string", description: "この指標名だけ / Only this metric name" },
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "省略時は200 / Default 200" },
+      },
+      ["from", "to"],
+    ),
+    async handle(args, ctx) {
+      const from = requireDate(args, "from");
+      const to = requireDate(args, "to");
+      assertRange(from, to);
+      const filters = [gte("logged_on", from), lt("logged_on", addDays(to, 1))];
+      if (has(args, "habit_id")) filters.push(eq("habit_id", readUuid(args, "habit_id")));
+      if (has(args, "project_id")) filters.push(eq("project_id", readUuid(args, "project_id")));
+      if (has(args, "metric_name")) filters.push(eq("metric_name", readText(args, "metric_name", 1, FIELD_LIMITS.metric)));
+      const limit = readLimit(args, 200, 500);
+      const rows = await listOwned(ctx, "life_logs", filters, [{ column: "logged_on", ascending: true }, { column: "created_at", ascending: true }], limit);
+      const maps = await ownedMaps(ctx);
+      const items = rows.map((row) => publicEntry(asLog(row), maps.habits, maps.projects));
+      const body: Record<string, unknown> = { items, count: items.length, shape: ["date", "metric_name", "value", "unit", "memo"] };
+      if (items.length >= limit) body.note = "件数の上限に達しました。期間を狭めるか limit を上げてください / Result hit the limit.";
+      return ok(body);
+    },
+  },
+  {
+    name: "log_life_entries",
+    description: `共通の形で記録を足す。学習は指標名=科目・value=分数・unit=分・memo=内容、続けて metric_name=${REFLECTION_METRIC}。筋トレの1セットは同じ metric_name の2行（unit=回 と unit=kg、memo=セット1）。食事は食べたものと unit=kcal。バイトは内容と unit=分。チェックインは metric_name=${CHECKIN_METRIC}、value=1、unit=${CHECKIN_UNIT}。習慣の行は habit_id だけ。プロジェクトの行は project_id だけ。つながった習慣の量は、習慣の project_id から集計する。複数行は1行ずつ戻せる。${MARK} / Append records in the shared shape. One undo reverts one row.`,
+    scope: "write",
+    inputSchema: schema(
+      {
+        entries: {
+          type: "array",
+          minItems: 1,
+          maxItems: 30,
+          items: entryShape,
+          description: "1〜30行。同じ group_key で1回の記録に束ねられる / 1 to 30 rows. Share group_key to keep one session together",
+        },
+      },
+      ["entries"],
+    ),
+    async handle(args, ctx) {
+      if (!Array.isArray(args.entries) || args.entries.length < 1 || args.entries.length > 30) {
+        throw new ToolError("entries は1〜30行です / entries must contain 1 to 30 rows");
+      }
+      const drafts = args.entries.map((entry, index) => readEntry(entry, index));
+      const seenHabits = new Set<string>();
+      const seenProjects = new Set<string>();
+      for (const draft of drafts) {
+        const habitId = typeof draft.habit_id === "string" ? draft.habit_id : "";
+        const projectId = typeof draft.project_id === "string" ? draft.project_id : "";
+        if (habitId && !seenHabits.has(habitId)) {
+          await getOwned(ctx, "habit_tasks", habitId);
+          seenHabits.add(habitId);
+        }
+        if (projectId && !seenProjects.has(projectId)) {
+          await getOwned(ctx, "long_projects", projectId);
+          seenProjects.add(projectId);
+        }
+      }
+      const saved = [];
+      for (const draft of drafts) saved.push(await insertOwned(ctx, "life_logs", draft));
+      return ok({ items: saved, count: saved.length, undo: "undo_last_change は末尾の1行だけ戻します / undo_last_change reverts only the last row." });
+    },
+  },
+  {
+    name: "update_life_entry",
+    description: "記録を1行更新する。付け先（習慣かプロジェクト）は変えない。 / Update one log row. The habit or project it belongs to stays the same.",
+    scope: "write",
+    inputSchema: schema(
+      {
+        id: idProp,
+        date: dateProp,
+        metric_name: { type: "string" },
+        value: { type: ["number", "null"] },
+        unit: { type: ["string", "null"] },
+        memo: { type: ["string", "null"] },
+      },
+      ["id"],
+    ),
+    async handle(args, ctx) {
+      const row = await updateOwned(ctx, "life_logs", readUuid(args), defined({
+        logged_on: has(args, "date") ? requireDate(args, "date") : undefined,
+        metric_name: has(args, "metric_name") ? readText(args, "metric_name", 1, FIELD_LIMITS.metric) : undefined,
+        value: optionalNumber(args, "value", 0, FIELD_LIMITS.value),
+        unit: optionalText(args, "unit", FIELD_LIMITS.unit),
+        memo: optionalText(args, "memo", FIELD_LIMITS.memo),
+      }));
+      return ok(row);
+    },
+  },
+  {
+    name: "delete_life_entry",
+    description: "記録を1行削除する。confirm が true のときだけ。セットは行ごとに消す。 / Delete one log row only when confirm is true. A workout set is several rows.",
+    scope: "write",
+    inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
+    async handle(args, ctx) {
+      requireConfirm(args);
+      return ok(await deleteOwned(ctx, "life_logs", readUuid(args)));
+    },
+  },
+];

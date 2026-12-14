@@ -2,10 +2,14 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { postAccount } from "./account-client";
 import { readConfig } from "./config";
 import { clearDemo, loadDemo, saveDemo, seedBundle } from "./demo";
+import { emptyHomeSummary, homeSummary } from "../supabase/functions/_shared/mcp/tracks-logic";
+import { loadDemoTracks, resetDemoTracks, saveDemoTracks } from "./tracks/demo";
+import { loadHomeSummary } from "./tracks/home";
+import { insertHabit, insertProject } from "./tracks/remote";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { isCategory } from "./labels";
 import { emit, state } from "./state";
-import { normalizeTime } from "./time";
+import { normalizeTime, todayTokyo } from "./time";
 import type {
   BlockStatus,
   Bundle,
@@ -250,7 +254,17 @@ async function loadLive(): Promise<Result> {
   }
   await loadMcpTokens();
   state.connected = true;
+  await refreshHomeTracks();
   return { ok: true };
+}
+
+async function refreshHomeTracks(): Promise<void> {
+  try {
+    state.homeTracks = await loadHomeSummary(state.mode === "live" ? supabase : null, state.mode);
+  } catch (err) {
+    console.error(err);
+    state.homeTracks = emptyHomeSummary();
+  }
 }
 
 async function ensureSettings(): Promise<Result> {
@@ -330,6 +344,7 @@ async function bootInner(): Promise<void> {
     applyBundle(loadDemo());
     state.mode = "demo";
     state.connected = true;
+    await refreshHomeTracks();
     state.booting = false;
     state.pendingAutoScroll = true;
     emit();
@@ -359,6 +374,7 @@ async function bootInner(): Promise<void> {
       state.mcpTokens = [];
       state.mcpFreshToken = null;
       state.mcpNotice = null;
+      state.homeTracks = emptyHomeSummary();
       emit();
       return;
     }
@@ -447,12 +463,15 @@ export async function signOut(): Promise<void> {
   state.mcpTokens = [];
   state.mcpFreshToken = null;
   state.mcpNotice = null;
+  state.homeTracks = emptyHomeSummary();
 }
 
 export function resetDemoData(): void {
   clearDemo();
   applyBundle(seedBundle());
   saveDemo(bundleFromState());
+  const fresh = resetDemoTracks();
+  state.homeTracks = homeSummary(fresh.projects, fresh.milestones, fresh.habits, fresh.logs, todayTokyo());
 }
 
 type BlockInput = {
@@ -652,6 +671,79 @@ export async function saveWish(id: string | null, input: WishInput): Promise<Res
     .single();
   if (error) return { ok: false, error: humanError(error) };
   state.wishes.unshift(asWish(data as Record<string, unknown>));
+  return { ok: true };
+}
+
+export async function convertWish(id: string, kind: "habit" | "project"): Promise<Result> {
+  const wish = state.wishes.find((row) => row.id === id && !row.done);
+  if (!wish) return { ok: false, error: "そのやりたいことは見つかりません" };
+  const title = wish.title.trim().slice(0, 120);
+  const notes = wish.notes ? wish.notes.slice(0, 4000) : null;
+  const goal = (wish.notes ?? "").slice(0, 2000);
+  const at = nowIso();
+  if (state.mode === "demo") {
+    const bundle = loadDemoTracks();
+    if (kind === "habit") {
+      bundle.habits.unshift({
+        id: crypto.randomUUID(),
+        title,
+        preset: "custom",
+        weekdays: [0, 1, 2, 3, 4, 5, 6],
+        project_id: null,
+        notes,
+        status: "active",
+        source: "app",
+        created_by: "app",
+        created_at: at,
+        updated_at: at,
+      });
+    } else {
+      bundle.projects.unshift({
+        id: crypto.randomUUID(),
+        title,
+        goal,
+        start_date: null,
+        end_date: null,
+        status: "active",
+        target_metric: null,
+        target_unit: null,
+        target_value: null,
+        notes: null,
+        source: "app",
+        created_by: "app",
+        created_at: at,
+        updated_at: at,
+      });
+    }
+    saveDemoTracks(bundle);
+  } else {
+    if (!supabase) return { ok: false, error: "先にログインしてください" };
+    const saved =
+      kind === "habit"
+        ? await insertHabit(supabase, {
+            title,
+            preset: "custom",
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            project_id: null,
+            notes,
+            status: "active",
+          })
+        : await insertProject(supabase, {
+            title,
+            goal,
+            start_date: null,
+            end_date: null,
+            status: "active",
+            target_metric: null,
+            target_unit: null,
+            target_value: null,
+            notes: null,
+          });
+    if (!saved.ok) return { ok: false, error: saved.error };
+  }
+  const done = await setWishDone(id, true);
+  if (!done.ok) return done;
+  await refreshHomeTracks();
   return { ok: true };
 }
 

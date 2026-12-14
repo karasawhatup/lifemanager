@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  addDays,
+  checkedDates,
+  currentStreak,
+  describeEntries,
+  dueHabits,
+  homeSummary,
+  isScheduled,
+  milestonePercent,
+  projectProgress,
+  scheduleLabel,
+  studyEntries,
+  weekdayIndex,
+  workoutEntries,
+  type HabitLike,
+  type LogLike,
+  type MilestoneLike,
+  type ProjectLike,
+} from "../supabase/functions/_shared/mcp/tracks-logic.ts";
+
+const today = "2026-12-14";
+
+test("14 Dec 2026 is Monday and schedules skip days off", () => {
+  assert.equal(weekdayIndex(today), 1);
+  assert.equal(isScheduled([1, 3, 5], today), true);
+  assert.equal(isScheduled([0, 6], today), false);
+  assert.equal(scheduleLabel([0, 1, 2, 3, 4, 5, 6]), "毎日");
+  assert.equal(scheduleLabel([1, 2, 3, 4, 5]), "平日");
+  assert.equal(scheduleLabel([1, 3, 5]), "月・水・金");
+});
+
+test("streak counts scheduled days and leaves today open", () => {
+  const daily = [0, 1, 2, 3, 4, 5, 6];
+  const logs: LogLike[] = [1, 2, 3].map((ago) => ({
+    logged_on: addDays(today, -ago),
+    habit_id: "h",
+    project_id: null,
+    metric_name: "英語",
+    value: 30,
+    unit: "分",
+  }));
+  logs.push({
+    logged_on: addDays(today, -1),
+    habit_id: "h",
+    project_id: null,
+    metric_name: "振り返り",
+    value: null,
+    unit: null,
+  });
+  const dates = checkedDates(logs, "h");
+  assert.equal(dates.has(addDays(today, -1)), true);
+  assert.equal(currentStreak(daily, dates, today), 3);
+  assert.equal(currentStreak(daily, new Set([today, addDays(today, -1)]), today), 2);
+  assert.equal(currentStreak(daily, new Set([addDays(today, -2)]), today), 0);
+  const liftDays = [1, 3, 5];
+  const friday = "2026-12-11";
+  assert.equal(currentStreak(liftDays, new Set([friday]), today), 1);
+});
+
+test("study and workout records share one shape", () => {
+  const study = studyEntries({
+    date: today,
+    subject: "英語",
+    minutes: 40,
+    what: "単語",
+    reflection: "まだ遅い",
+    groupKey: "g1",
+  });
+  const workout = workoutEntries({
+    date: today,
+    note: "調子よい",
+    groupKey: "g2",
+    exercises: [{ name: "ベンチプレス", sets: [{ reps: 10, weight: 40 }, { reps: 8, weight: 40 }] }],
+  });
+  for (const row of [...study, ...workout]) {
+    assert.equal(typeof row.logged_on, "string");
+    assert.equal(typeof row.metric_name, "string");
+    assert.ok("value" in row && "unit" in row && "memo" in row);
+  }
+  assert.equal(study[0]?.metric_name, "英語");
+  assert.equal(study[0]?.value, 40);
+  assert.equal(study[0]?.unit, "分");
+  assert.equal(study[1]?.metric_name, "振り返り");
+  assert.equal(study[1]?.value, null);
+  assert.equal(workout.filter((row) => row.unit === "回" || row.unit === "kg").length, 4);
+  assert.deepEqual(describeEntries(workout).slice(0, 2), ["ベンチプレス セット1 · 10回 · 40kg", "ベンチプレス セット2 · 8回 · 40kg"]);
+});
+
+test("linked habit minutes count toward the project and other habits do not", () => {
+  const project: ProjectLike = {
+    id: "p",
+    title: "TOEIC",
+    status: "active",
+    target_metric: "英語",
+    target_unit: "分",
+    target_value: 100,
+  };
+  const habits: HabitLike[] = [
+    { id: "study", title: "英語", status: "active", weekdays: [0, 1, 2, 3, 4, 5, 6], project_id: "p" },
+    { id: "meal", title: "昼食", status: "active", weekdays: [0, 1, 2, 3, 4, 5, 6], project_id: null },
+  ];
+  const milestones: MilestoneLike[] = [
+    { id: "m", project_id: "p", parent_id: null, title: "単語", status: "open", progress: 0, due_date: "2026-12-21" },
+    { id: "s1", project_id: "p", parent_id: "m", title: "1章", status: "done", progress: 100, due_date: null },
+    { id: "s2", project_id: "p", parent_id: "m", title: "2章", status: "open", progress: 50, due_date: null },
+    { id: "exam", project_id: "p", parent_id: null, title: "模試", status: "open", progress: 0, due_date: "2026-12-18" },
+  ];
+  const logs: LogLike[] = [
+    { logged_on: today, habit_id: "study", project_id: null, metric_name: "英語", value: 40, unit: "分" },
+    { logged_on: today, habit_id: null, project_id: "p", metric_name: "英語", value: 10, unit: "分" },
+    { logged_on: addDays(today, -1), habit_id: "meal", project_id: null, metric_name: "カレー", value: 700, unit: "kcal" },
+  ];
+  assert.equal(milestonePercent(milestones), Math.round((75 + 0) / 2));
+  const progress = projectProgress({ project, milestones, habits, logs });
+  assert.equal(progress.targetTotal, 50);
+  assert.equal(progress.targetPercent, 50);
+  assert.equal(progress.habits.find((habit) => habit.habitId === "study")?.targetTotal, 40);
+  assert.equal(progress.habits.some((habit) => habit.habitId === "meal"), false);
+  const home = homeSummary([project], milestones, habits, logs, today);
+  assert.equal(home.nearest?.itemTitle, "模試");
+  assert.deepEqual(
+    dueHabits(habits, logs, today).unchecked.map((habit) => habit.id),
+    ["meal"],
+  );
+});
+
+test("life tracks SQL keeps wishes and locks rows to the owner", () => {
+  const sql = readFileSync("supabase/life_tracks.sql", "utf8");
+  assert.match(sql, /create table if not exists public\.life_logs/);
+  assert.match(sql, /create table if not exists public\.long_projects/);
+  assert.match(sql, /create table if not exists public\.habit_tasks/);
+  assert.match(sql, /enable row level security/);
+  assert.match(sql, /force row level security/);
+  assert.match(sql, /owner_id = auth\.uid\(\)/);
+  assert.doesNotMatch(sql, /drop table public\.wishes/i);
+  assert.doesNotMatch(sql, /service_role\s*=/);
+  assert.doesNotMatch(sql, /eyJ/);
+});

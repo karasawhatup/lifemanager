@@ -135,7 +135,7 @@ export type Bundle = {
   settings: Settings;
 };
 
-export type Screen = "calendar" | "requests" | "wishes" | "todos" | "travel" | "settings";
+export type Screen = "calendar" | "requests" | "todos" | "travel" | "settings";
 
 export type Sheet =
   | { kind: "slot"; minutes: number }

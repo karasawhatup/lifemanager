@@ -10,6 +10,7 @@ const INSTRUCTIONS = [
   "LIFEMANAGER と英語学習の記録です。トークンを作った人の行だけを読み書きします。日付と時刻は Asia/Tokyo です。",
   "削除ツールは confirm が true のときだけ消します。",
   "undo_last_change は、直前の書き込みを1件戻します。読むだけのトークンでは使えません。",
+  "長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。list_life_entries で期間を横断して読めます。",
   "会話の生成や発音採点の API は呼びません。保存済みの会話と発音だけ読めます。",
   "英語の回答、添削、フィードバックは、状態と本文と役割を一度に書きます。",
   "This server reads and writes only the rows of the person who created the token. Dates use Asia/Tokyo.",

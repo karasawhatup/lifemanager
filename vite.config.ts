@@ -12,6 +12,8 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         english: fileURLToPath(new URL("./english/index.html", import.meta.url)),
+        projects: fileURLToPath(new URL("./projects/index.html", import.meta.url)),
+        habits: fileURLToPath(new URL("./habits/index.html", import.meta.url)),
       },
     },
   },

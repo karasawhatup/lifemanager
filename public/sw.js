@@ -1,5 +1,5 @@
 /* LIFEMANAGER app shell. Bump CACHE when the offline behavior should reset. */
-const CACHE = "lifemanager-v2";
+const CACHE = "lifemanager-v3";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -16,6 +16,12 @@ self.addEventListener("install", (event) => {
           "./english/",
           "./english/index.html",
           "./english/manifest.webmanifest",
+          "./projects/",
+          "./projects/index.html",
+          "./projects/manifest.webmanifest",
+          "./habits/",
+          "./habits/index.html",
+          "./habits/manifest.webmanifest",
         ]),
       )
       .then(() => self.skipWaiting())

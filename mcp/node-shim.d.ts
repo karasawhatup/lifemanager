@@ -5,10 +5,11 @@ declare module "node:test" {
 
 declare module "node:assert/strict" {
   function equal(actual: unknown, expected: unknown, message?: string): void;
+  function deepEqual(actual: unknown, expected: unknown, message?: string): void;
   function ok(value: unknown, message?: string): void;
   function match(value: string, regexp: RegExp, message?: string): void;
   function doesNotMatch(value: string, regexp: RegExp, message?: string): void;
-  export default { equal, ok, match, doesNotMatch };
+  export default { equal, deepEqual, ok, match, doesNotMatch };
 }
 
 declare module "node:fs" {

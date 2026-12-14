@@ -136,11 +136,21 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 
 予定・Todo・やりたいこと・起床就寝・移動は、一覧、1件、追加、更新、完了（あるものだけ）、削除です。削除には `confirm: true` が必要です。
 
+長期プロジェクトと習慣の記録は、ドメインごとのツールに分けません。どの種類も `life_logs` の同じ形です。1行は `date`、`metric_name`、`value`、`unit`、`memo` です。学習は科目と分数、筋トレの1セットは回数と重量の2行、食事は食べたものと kcal、バイトは内容と分、です。振り返りは `metric_name` が「振り返り」で、数値は空です。チェックインは「チェックイン」、`value` が 1、`unit` が「回」です。`list_life_entries` は、期間を指定すると種類をまたいでこの形で返します。
+
+習慣の `preset` は画面の初期値だけです。`project_id` を付けると、その習慣の記録が長期プロジェクトの目標に合計されます。記録の行には `habit_id` か `project_id` のどちらか一方を付けます。複数行を一度に足したときは、`undo_last_change` が末尾の1行だけ戻します。読むだけのトークンでは、追加も更新も削除も戻せません。
+
+このツールを使う前に、[`supabase/life_tracks.sql`](../supabase/life_tracks.sql) を SQL Editor で一度 Run します。表が無いと、ツールは「表がまだありません」と返します。
+
 | グループ | ツール |
 | --- | --- |
 | Todo | `list_todos` `get_todo` `create_todo` `update_todo` `complete_todo` `delete_todo` |
 | 予定 | `list_schedule_blocks`（日付が必須）`get_schedule_block` `create_schedule_block` `update_schedule_block` `complete_schedule_block` `delete_schedule_block` |
 | やりたいこと | `list_wishes` `get_wish` `create_wish` `update_wish` `complete_wish` `delete_wish` |
+| 長期プロジェクト | `list_long_projects` `get_long_project` `create_long_project` `update_long_project` `delete_long_project` |
+| 節目 | `list_milestones` `create_milestone` `update_milestone` `delete_milestone` |
+| 習慣 | `list_habits` `get_habit` `create_habit` `update_habit` `delete_habit` |
+| 記録 | `list_life_entries` `log_life_entries` `update_life_entry` `delete_life_entry` |
 | 起床・就寝 | `list_wake_sleep` `get_wake_sleep` `log_wake_sleep` `update_wake_sleep` `delete_wake_sleep` |
 | 変更要望 | `list_change_requests` `get_change_request` `reply_change_request` |
 | 移動 | `list_travel_times` `get_travel_time` `create_travel_time` `update_travel_time` `delete_travel_time` |
@@ -165,7 +175,7 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 npm test
 ```
 
-`npm test` は、`initialize`、`tools/list`、`tools/call`、`confirm` が無い削除、読むだけのトークン、認可コードをトークンに交換したあと生のトークンも service_role も残らないこと、直前の書き込みを戻すこと、一日の回数の上限を見ます。
+`npm test` は、`initialize`、`tools/list`、`tools/call`、`confirm` が無い削除、読むだけのトークン、認可コードをトークンに交換したあと生のトークンも service_role も残らないこと、直前の書き込みを戻すこと、一日の回数の上限、長期プロジェクトと習慣の共通の記録、を見ます。
 
 OAuth の発見用 URL は次です。
 
