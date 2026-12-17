@@ -1,0 +1,125 @@
+import { FIELD_LIMITS, normalizeWeekdays } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import type { HabitInput, LogInput, MilestoneInput, ProjectInput } from "./types";
+
+function clean(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim();
+}
+
+export function cleanText(value: string, max: number): string {
+  return clean(value).slice(0, max);
+}
+
+function isoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+  return utc.getUTCFullYear() === y && utc.getUTCMonth() === (m ?? 1) - 1 && utc.getUTCDate() === d;
+}
+
+function dateOrNull(value: string | null, label: string): string | null {
+  if (!value) return null;
+  if (!isoDate(value)) throw new Error(`${label}の日付を確認してください`);
+  return value;
+}
+
+export function checkProject(input: ProjectInput): ProjectInput {
+  const title = clean(input.title);
+  if (title.length < 1 || title.length > FIELD_LIMITS.title) throw new Error("名前は1〜120文字にしてください");
+  const goal = clean(input.goal);
+  if (goal.length > FIELD_LIMITS.goal) throw new Error("目標は2000文字までです");
+  const start = dateOrNull(input.start_date, "開始");
+  const end = dateOrNull(input.end_date, "期限");
+  if (start && end && end < start) throw new Error("期限は開始日以降にしてください");
+  const metric = input.target_metric ? clean(input.target_metric) : null;
+  const unit = input.target_unit ? clean(input.target_unit) : null;
+  const value = input.target_value;
+  if ((metric != null && metric !== "") !== (value != null)) throw new Error("目標の指標名と数値はセットで入れてください");
+  if (metric && metric.length > FIELD_LIMITS.metric) throw new Error("指標名は80文字までです");
+  if (unit && unit.length > FIELD_LIMITS.unit) throw new Error("単位は20文字までです");
+  if (value != null && (!Number.isFinite(value) || value <= 0 || value > FIELD_LIMITS.value)) {
+    throw new Error("目標の数値を確認してください");
+  }
+  const notes = input.notes ? clean(input.notes) : null;
+  if (notes && notes.length > FIELD_LIMITS.notes) throw new Error("メモは4000文字までです");
+  return {
+    title,
+    goal,
+    start_date: start,
+    end_date: end,
+    status: input.status,
+    target_metric: metric || null,
+    target_unit: unit || null,
+    target_value: value,
+    tags: checkTags(input.tags),
+    view_id: checkViewId(input.view_id),
+    notes,
+  };
+}
+
+export function checkHabit(input: HabitInput): HabitInput {
+  const title = clean(input.title);
+  if (title.length < 1 || title.length > FIELD_LIMITS.title) throw new Error("名前は1〜120文字にしてください");
+  const weekdays = normalizeWeekdays(input.weekdays);
+  if (weekdays.length < 1) throw new Error("曜日を1つ以上選んでください");
+  const notes = input.notes ? clean(input.notes) : null;
+  if (notes && notes.length > FIELD_LIMITS.notes) throw new Error("メモは4000文字までです");
+  return {
+    ...input,
+    title,
+    weekdays,
+    notes,
+    project_id: input.project_id || null,
+    tags: checkTags(input.tags),
+    view_id: checkViewId(input.view_id),
+  };
+}
+
+function checkTags(tags: string[]): string[] {
+  if (tags.length > 16) throw new Error("タグは16個までです");
+  return tags.map((tag) => {
+    const text = clean(tag);
+    if (!text || text.length > 20) throw new Error("タグは1〜20文字です");
+    return text;
+  });
+}
+
+function checkViewId(viewId: string | null): string | null {
+  if (!viewId) return null;
+  if (!/^[a-z0-9-]{1,40}$/.test(viewId)) throw new Error("表示の指定を確認してください");
+  return viewId;
+}
+
+export function checkMilestone(input: MilestoneInput): MilestoneInput {
+  const title = clean(input.title);
+  if (title.length < 1 || title.length > 160) throw new Error("名前は1〜160文字にしてください");
+  const due = dateOrNull(input.due_date, "期限");
+  const progress = Math.min(100, Math.max(0, Math.round(input.progress)));
+  if (input.kind === "subtask" && !input.parent_id) throw new Error("サブタスクには親の節目が必要です");
+  if (input.kind === "milestone" && input.parent_id) throw new Error("節目に親は付けられません");
+  const notes = input.notes ? clean(input.notes) : null;
+  if (notes && notes.length > FIELD_LIMITS.notes) throw new Error("メモは4000文字までです");
+  return { ...input, title, due_date: due, progress: input.status === "done" ? 100 : progress, notes };
+}
+
+export function checkLog(input: LogInput): LogInput {
+  if (!isoDate(input.logged_on)) throw new Error("日付を確認してください");
+  if ((input.project_id == null) === (input.habit_id == null)) throw new Error("記録の付け先を確認してください");
+  const metric = clean(input.metric_name);
+  if (metric.length < 1 || metric.length > FIELD_LIMITS.metric) throw new Error("指標名は1〜80文字です");
+  const unit = input.unit ? clean(input.unit) : null;
+  if (unit && unit.length > FIELD_LIMITS.unit) throw new Error("単位は20文字までです");
+  const memo = input.memo ? clean(input.memo) : null;
+  if (memo && memo.length > FIELD_LIMITS.memo) throw new Error("メモは2000文字までです");
+  if (input.value != null && (!Number.isFinite(input.value) || input.value < 0 || input.value > FIELD_LIMITS.value)) {
+    throw new Error("数値を確認してください");
+  }
+  return {
+    ...input,
+    metric_name: metric,
+    unit: unit || null,
+    memo,
+    value: input.value == null ? null : Math.round(input.value * 100) / 100,
+    project_id: input.project_id,
+    habit_id: input.habit_id,
+  };
+}

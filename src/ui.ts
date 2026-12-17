@@ -7,7 +7,7 @@ import {
   dismissMcpToken,
   deleteTodo,
   deleteTravel,
-  deleteWish,
+  convertWish,
   logMark,
   reloadSilent,
   resetDemoData,
@@ -15,10 +15,8 @@ import {
   saveSettings,
   saveTodo,
   saveTravel,
-  saveWish,
   setBlockStatus,
   setTodoStatus,
-  setWishDone,
   signInMagic,
   signInPassword,
   signOut,
@@ -27,7 +25,7 @@ import {
   updateBlock,
 } from "./api";
 import { DEFAULT_SETTINGS } from "./defaults";
-import { CATEGORIES, RANKS, WISH_CATEGORIES, categoryLabel, isCategory, statusLabel, wishCategoryLabel } from "./labels";
+import { CATEGORIES, RANKS, categoryLabel, isCategory, statusLabel, wishCategoryLabel } from "./labels";
 import { readConfig } from "./config";
 import { emit, isScreen, state } from "./state";
 import {
@@ -153,7 +151,6 @@ function shell(): string {
 function screen(): string {
   if (state.screen === "calendar") return calendarScreen();
   if (state.screen === "requests") return requestsPage();
-  if (state.screen === "wishes") return wishesPage();
   if (state.screen === "todos") return todosPage();
   if (state.screen === "travel") return travelPage();
   return settingsPage();
@@ -178,7 +175,6 @@ function drawer(): string {
   const items: { screen: Screen; title: string; sub: string; badge?: number }[] = [
     { screen: "calendar", title: "今日の予定", sub: "10分ごとの1日" },
     { screen: "requests", title: "修正の要望", sub: "いま変えたいこと", badge: openRequests },
-    { screen: "wishes", title: "小さなやりたいこと", sub: "食事、カラオケ、ゲーム" },
     { screen: "todos", title: "Todo", sub: "A・B・C", badge: openTodos },
     { screen: "travel", title: "移動時間", sub: "場所から場所へ" },
     { screen: "settings", title: "設定", sub: "ログインとAI接続" },
@@ -199,11 +195,43 @@ function drawer(): string {
       )
       .join("")}
     <div class="drawer-sep"></div>
+    <a class="nav-item" href="./projects/">
+      <span><strong>長期プロジェクト</strong><small>目標、節目、振り返り</small></span>
+    </a>
+    <a class="nav-item" href="./habits/">
+      <span><strong>習慣</strong><small>学習、筋トレ、食事、バイト</small></span>
+    </a>
     <a class="nav-item" href="./english/">
       <span><strong>英語学習</strong><small>会話、発音、表現、作文</small></span>
     </a>
     <div class="drawer-foot">Asia/Tokyo</div>
   </nav>`;
+}
+
+function trackSummary(): string {
+  const summary = state.homeTracks;
+  const personal = state.mode === "demo" || state.email != null;
+  let habit = "学習、筋トレ、食事、バイト";
+  let project = "目標と、次の節目";
+  if (personal && summary?.missing) {
+    habit = "表がまだありません";
+    project = "SQL Editor で life_tracks.sql を一度実行";
+  } else if (personal && summary) {
+    const names = summary.unchecked.slice(0, 3).map((item) => item.title).join("、");
+    habit =
+      summary.dueCount === 0
+        ? "今日の習慣はまだありません"
+        : summary.unchecked.length === 0
+          ? "今日の習慣は記録済み"
+          : `未記録 ${names}${summary.unchecked.length > 3 ? " ほか" : ""}`;
+    project = summary.nearest
+      ? `${summary.nearest.itemTitle} · ${summary.nearest.projectTitle} · ${shortMonthDay(summary.nearest.due)}`
+      : "次の節目はまだありません";
+  }
+  return `<div class="track-summary">
+    <a class="track-link" href="./habits/"><strong>習慣</strong><span>${esc(habit)}</span></a>
+    <a class="track-link" href="./projects/"><strong>長期プロジェクト</strong><span>${esc(project)}</span></a>
+  </div>`;
 }
 
 function calendarScreen(): string {
@@ -234,6 +262,7 @@ function calendarScreen(): string {
       <span>${blocks.length} 予定</span><span>${done} 完了</span><span>${skipped} 見送り</span>
       <span>起床 ${wake ?? "未記録"}</span><span>就寝 ${sleep ?? "未記録"}</span>
     </div>
+    ${trackSummary()}
     <p class="hint">行をタップで起床・就寝。予定をタップでチェック。</p>
     ${
       loggedOut
@@ -450,47 +479,6 @@ function requestsPage(): string {
   );
 }
 
-function wishesPage(): string {
-  const editing = state.wishes.find((w) => w.id === state.editingWish);
-  const open = state.wishes.filter((w) => !w.done);
-  const done = state.wishes.filter((w) => w.done);
-  return page(
-    "小さなやりたいこと",
-    "飲食店、一人カラオケ、ゲーム。予定に入れるかはボットが決める",
-    `${wishForm(editing?.id ?? "", editing?.title ?? "", editing?.category ?? "restaurant", editing?.notes ?? "")}
-    ${wishCards(open)}
-    ${done.length ? `<div class="group-head"><h2>できた</h2></div>${wishCards(done)}` : ""}`,
-  );
-}
-
-function wishForm(id: string, title: string, category: string, notes: string): string {
-  return `<form data-form="wish">
-    <input type="hidden" id="wish-id" value="${esc(id)}" />
-    <label class="field"><span>やりたいこと</span><input id="wish-title" value="${esc(title)}" placeholder="例: 一人カラオケ" required /></label>
-    <label class="field"><span>種類</span><select id="wish-category">${WISH_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === category ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
-    <label class="field"><span>メモ</span><textarea id="wish-notes">${esc(notes)}</textarea></label>
-    <button class="btn primary" type="submit">${id ? "更新する" : "追加する"}</button>
-    ${id ? '<button type="button" class="btn ghost" data-action="cancel-wish">キャンセル</button>' : ""}
-  </form>`;
-}
-
-function wishCards(items: typeof state.wishes): string {
-  if (!items.length) return '<p class="empty">まだありません。</p>';
-  return items
-    .map((wish) => {
-      const danger = `wish:${wish.id}`;
-      return `<article class="card${wish.done ? " is-done" : ""}">
-        <button type="button" class="icon-hit" data-action="toggle-wish" data-id="${esc(wish.id)}" aria-label="${wish.done ? "未了に戻す" : "できた"}"><span class="dot-check${wish.done ? " on" : ""}">${wish.done ? "✓" : ""}</span></button>
-        <div><div class="card-title">${esc(wish.title)}</div><div class="card-meta">${esc(wishCategoryLabel(wish.category))}${wish.notes ? ` · ${esc(wish.notes)}` : ""}</div></div>
-        <div class="card-actions">
-          <button type="button" class="text-btn" data-action="edit-wish" data-id="${esc(wish.id)}">編集</button>
-          <button type="button" class="text-btn danger" data-action="delete-wish" data-id="${esc(wish.id)}" data-danger="${danger}">${state.pendingDelete === danger ? "本当に消す" : "削除"}</button>
-        </div>
-      </article>`;
-    })
-    .join("");
-}
-
 function todosPage(): string {
   const editing = state.todos.find((t) => t.id === state.editingTodo);
   const groups = RANKS.map((rank) => {
@@ -581,7 +569,7 @@ function settingsPage(): string {
   return page(
     "設定",
     "ログイン、ボットの数字、AI接続",
-    `${accountCard()}${mcpCard()}${state.settings ? settingsForm(state.settings) : ""}${installCard()}`,
+    `${accountCard()}${wishArchive()}${mcpCard()}${state.settings ? settingsForm(state.settings) : ""}${installCard()}`,
   );
 }
 
@@ -617,12 +605,31 @@ function accountCard(): string {
   </section>`;
 }
 
+function wishArchive(): string {
+  if (state.wishes.length === 0) return "";
+  const open = state.wishes.filter((wish) => !wish.done);
+  const rows = open
+    .map((wish) => `<article class="card">
+      <div><div class="card-title">${esc(wish.title)}</div><div class="card-meta">${esc(wishCategoryLabel(wish.category))}${wish.notes ? ` · ${esc(wish.notes)}` : ""}</div></div>
+      <div class="card-actions">
+        <button type="button" class="text-btn" data-action="convert-wish" data-kind="habit" data-id="${esc(wish.id)}">習慣にする</button>
+        <button type="button" class="text-btn" data-action="convert-wish" data-kind="project" data-id="${esc(wish.id)}">長期プロジェクトにする</button>
+      </div>
+    </article>`)
+    .join("");
+  const kept = state.mode === "demo" ? "この端末に残しています。" : "データベースの wishes に残しています。行は消しません。";
+  return `<section class="note"><p class="kicker">以前のやりたいこと</p>
+    <p>小さなやりたいことの画面は外しました。${kept}${open.length ? " 未了のものは、ここから移せます。移すと済んだことになり、元の行は残ります。" : ` ${state.wishes.length} 件が残っています。`}</p>
+    ${rows}
+  </section>`;
+}
+
 function mcpCard(): string {
   const cfg = readConfig();
   const endpoint = cfg.live ? `${cfg.url.replace(/\/$/, "")}/functions/v1/mcp` : "";
   if (state.mode === "demo" || !state.email) {
     return `<section class="note"><p class="kicker">MCP</p>
-      <p>Claude、ChatGPT、Cursor から予定と英語学習を読み書きするトークンは、ログインしたあと、ここで作れます。Supabase の service_role キーは使いません。</p>
+      <p>Claude、ChatGPT、Cursor から予定、長期プロジェクト、習慣、英語学習を読み書きするトークンは、ログインしたあと、ここで作れます。Supabase の service_role キーは使いません。</p>
       ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
     </section>`;
   }
@@ -649,7 +656,7 @@ function mcpCard(): string {
     })
     .join("");
   return `<section class="note"><p class="kicker">MCP</p>
-    <p>Claude、ChatGPT、Cursor に渡すトークンです。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
+    <p>Claude、ChatGPT、Cursor に渡すトークンです。予定、長期プロジェクト、習慣、英語学習を読み書きします。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
     ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
     ${state.mcpNotice ? `<p class="warn">${esc(state.mcpNotice)}</p>` : ""}
     ${fresh}
@@ -724,7 +731,6 @@ function shift(delta: number): void {
 async function onSubmit(kind: string): Promise<void> {
   if (kind === "block") return saveBlockForm();
   if (kind === "request") return saveRequestForm();
-  if (kind === "wish") return saveWishForm();
   if (kind === "todo") return saveTodoForm();
   if (kind === "travel") return saveTravelForm();
   if (kind === "settings") return saveSettingsForm();
@@ -761,21 +767,6 @@ async function saveRequestForm(): Promise<void> {
   if (!result.ok) return showToast(result.error);
   emit();
   showToast("送りました");
-}
-
-async function saveWishForm(): Promise<void> {
-  const id = value("wish-id");
-  const title = value("wish-title").trim();
-  const category = value("wish-category");
-  const notes = value("wish-notes").trim();
-  if (!title) return showToast("やりたいことを書いてください");
-  setBusy(true);
-  const result = await saveWish(id || null, { title, category, notes: notes || null });
-  setBusy(false);
-  if (!result.ok) return showToast(result.error);
-  state.editingWish = null;
-  emit();
-  showToast(id ? "更新しました" : "追加しました");
 }
 
 async function saveTodoForm(): Promise<void> {
@@ -1118,28 +1109,28 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     if (hint && found) hint.textContent = found.hint;
     return;
   }
-  if (action === "edit-wish" || action === "edit-todo" || action === "edit-travel") {
-    state.editingWish = action === "edit-wish" ? (el.dataset.id ?? null) : state.editingWish;
+  if (action === "edit-todo" || action === "edit-travel") {
     state.editingTodo = action === "edit-todo" ? (el.dataset.id ?? null) : state.editingTodo;
     state.editingTravel = action === "edit-travel" ? (el.dataset.id ?? null) : state.editingTravel;
-    if (action === "edit-wish") state.editingWish = el.dataset.id ?? null;
     emit();
     scrollFormToTop();
     return;
   }
-  if (action === "cancel-wish" || action === "cancel-todo" || action === "cancel-travel") {
-    if (action === "cancel-wish") state.editingWish = null;
+  if (action === "cancel-todo" || action === "cancel-travel") {
     if (action === "cancel-todo") state.editingTodo = null;
     if (action === "cancel-travel") state.editingTravel = null;
     emit();
     return;
   }
-  if (action === "toggle-wish") {
-    const wish = state.wishes.find((w) => w.id === el.dataset.id);
-    if (!wish) return;
-    const result = await setWishDone(wish.id, !wish.done);
+  if (action === "convert-wish") {
+    const id = el.dataset.id ?? "";
+    const kind = el.dataset.kind === "project" ? "project" : "habit";
+    setBusy(true);
+    const result = await convertWish(id, kind);
+    setBusy(false);
     if (!result.ok) return showToast(result.error);
     emit();
+    showToast(kind === "habit" ? "習慣に移しました。元の行は残しています" : "長期プロジェクトに移しました。元の行は残しています");
     return;
   }
   if (action === "toggle-todo") {
@@ -1150,17 +1141,15 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     emit();
     return;
   }
-  if (action === "delete-wish" || action === "delete-todo" || action === "delete-travel") {
+  if (action === "delete-todo" || action === "delete-travel") {
     const id = el.dataset.id ?? "";
     const key = `${action.replace("delete-", "")}:${id}`;
     if (!armDelete(key)) return;
     setBusy(true);
-    const result =
-      action === "delete-wish" ? await deleteWish(id) : action === "delete-todo" ? await deleteTodo(id) : await deleteTravel(id);
+    const result = action === "delete-todo" ? await deleteTodo(id) : await deleteTravel(id);
     setBusy(false);
     if (!result.ok) return showToast(result.error);
     state.pendingDelete = null;
-    if (action === "delete-wish" && state.editingWish === id) state.editingWish = null;
     if (action === "delete-todo" && state.editingTodo === id) state.editingTodo = null;
     if (action === "delete-travel" && state.editingTravel === id) state.editingTravel = null;
     emit();
@@ -1171,7 +1160,6 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     resetDemoData();
     state.date = todayTokyo();
     state.sheet = null;
-    state.editingWish = null;
     state.editingTodo = null;
     state.editingTravel = null;
     state.pendingAutoScroll = true;

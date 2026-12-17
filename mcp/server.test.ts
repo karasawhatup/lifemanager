@@ -175,6 +175,24 @@ test("initialize, tools/list, and tools/call", async () => {
     "create_travel_time",
     "delete_travel_time",
     "get_settings",
+    "list_long_projects",
+    "get_long_project",
+    "create_long_project",
+    "update_long_project",
+    "delete_long_project",
+    "list_milestones",
+    "create_milestone",
+    "update_milestone",
+    "delete_milestone",
+    "list_habits",
+    "get_habit",
+    "create_habit",
+    "update_habit",
+    "delete_habit",
+    "list_life_entries",
+    "log_life_entries",
+    "update_life_entry",
+    "delete_life_entry",
     "add_expression",
     "search_expressions",
     "log_study_resource",
@@ -563,6 +581,84 @@ test("write can be undone and a read token cannot undo", async () => {
   const denied = await call(readDb, "tools/call", { name: "undo_last_change", arguments: {} });
   assert.equal(denied.body.result?.isError, true);
   assert.match(denied.body.result?.content?.[0]?.text ?? "", /読むだけ/);
+});
+
+test("shared life logs cross habits and projects, and undo one row", async () => {
+  const db = memory();
+  await seed(db, TOKEN, "write");
+  const project = await call(db, "tools/call", {
+    name: "create_long_project",
+    arguments: { title: "TOEIC", goal: "800", target_metric: "英語", target_unit: "分", target_value: 600 },
+  });
+  assert.equal(project.body.result?.isError, undefined);
+  const projectId = (JSON.parse(project.body.result?.content?.[0]?.text ?? "{}") as { id: string }).id;
+  const study = await call(db, "tools/call", {
+    name: "create_habit",
+    arguments: { title: "英語", preset: "study", project_id: projectId, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+  });
+  const studyId = (JSON.parse(study.body.result?.content?.[0]?.text ?? "{}") as { id: string }).id;
+  const lift = await call(db, "tools/call", {
+    name: "create_habit",
+    arguments: { title: "筋トレ", preset: "workout", weekdays: [1, 3, 5] },
+  });
+  const liftId = (JSON.parse(lift.body.result?.content?.[0]?.text ?? "{}") as { id: string }).id;
+  const logged = await call(db, "tools/call", {
+    name: "log_life_entries",
+    arguments: {
+      entries: [
+        { date: "2026-11-20", habit_id: studyId, metric_name: "英語", value: 40, unit: "分", memo: "単語" },
+        { date: "2026-11-20", habit_id: liftId, metric_name: "ベンチプレス", value: 10, unit: "回", memo: "セット1" },
+        { date: "2026-11-20", habit_id: liftId, metric_name: "ベンチプレス", value: 40, unit: "kg", memo: "セット1" },
+        { date: "2026-11-21", project_id: projectId, metric_name: "英語", value: 20, unit: "分", memo: "復習" },
+      ],
+    },
+  });
+  assert.equal(logged.body.result?.isError, undefined);
+  const listed = await call(db, "tools/call", {
+    name: "list_life_entries",
+    arguments: { from: "2026-11-20", to: "2026-11-21" },
+  });
+  const page = JSON.parse(listed.body.result?.content?.[0]?.text ?? "{}") as {
+    count: number;
+    items: { date: string; metric_name: string; value: number | null; unit: string | null; memo: string | null; preset: string | null }[];
+  };
+  assert.equal(page.count, 4);
+  assert.deepEqual(
+    page.items.map((item) => item.metric_name),
+    ["英語", "ベンチプレス", "ベンチプレス", "英語"],
+  );
+  for (const item of page.items) {
+    assert.equal(typeof item.date, "string");
+    assert.ok("value" in item && "unit" in item && "memo" in item);
+  }
+  assert.equal(page.items[0]?.preset, "study");
+  assert.equal(page.items[1]?.preset, "workout");
+  const detail = await call(db, "tools/call", { name: "get_long_project", arguments: { id: projectId } });
+  const progress = JSON.parse(detail.body.result?.content?.[0]?.text ?? "{}") as {
+    progress: { targetTotal: number; habits: { title: string; targetTotal: number }[] };
+  };
+  assert.equal(progress.progress.targetTotal, 60);
+  assert.equal(progress.progress.habits.find((habit) => habit.title === "英語")?.targetTotal, 40);
+
+  const undone = await call(db, "tools/call", { name: "undo_last_change", arguments: {} });
+  assert.match(undone.body.result?.content?.[0]?.text ?? "", /戻しました/);
+  assert.equal((await db.select("life_logs")).length, 3);
+
+  const readDb = memory();
+  await seed(readDb, TOKEN, "read");
+  const denied = await call(readDb, "tools/call", {
+    name: "log_life_entries",
+    arguments: { entries: [{ date: "2026-11-20", habit_id: studyId, metric_name: "英語", value: 10, unit: "分" }] },
+  });
+  assert.equal(denied.body.result?.isError, true);
+  assert.match(denied.body.result?.content?.[0]?.text ?? "", /読むだけ/);
+  assert.equal((await readDb.select("life_logs")).length, 0);
+
+  const blocked = await call(db, "tools/call", {
+    name: "delete_life_entry",
+    arguments: { id: (await db.select("life_logs"))[0]?.id, confirm: false },
+  });
+  assert.equal(blocked.body.result?.isError, true);
 });
 
 test("daily MCP limit returns 429", async () => {

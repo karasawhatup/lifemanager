@@ -9,6 +9,10 @@ const RESTORE_TABLES = new Set([
   "wake_sleep_logs",
   "change_requests",
   "travel_times",
+  "long_projects",
+  "project_milestones",
+  "habit_tasks",
+  "life_logs",
   "eng_expressions",
   "eng_resources",
   "eng_questions",
@@ -46,7 +50,7 @@ export function asLog(row: Row | undefined): LogRow | null {
 
 function titleOf(row: Row | null): string {
   if (!row) return "";
-  const title = row.title ?? row.term ?? row.question ?? row.body;
+  const title = row.title ?? row.metric_name ?? row.term ?? row.question ?? row.body;
   return typeof title === "string" ? title.replace(/\s+/g, " ").trim().slice(0, 80) : "";
 }
 

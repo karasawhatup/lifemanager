@@ -1,10 +1,11 @@
 import { englishTools } from "./english.ts";
 import { lifeTools } from "./life.ts";
+import { trackTools } from "./tracks.ts";
 import type { Tool } from "./tool.ts";
 
 export type { Tool, ToolResult } from "./tool.ts";
 
-export const tools: Tool[] = [...lifeTools, ...englishTools];
+export const tools: Tool[] = [...lifeTools, ...trackTools, ...englishTools];
 
 const byName = new Map(tools.map((tool) => [tool.name, tool]));
 

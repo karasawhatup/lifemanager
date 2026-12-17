@@ -1,4 +1,5 @@
 import { todayTokyo } from "./time";
+import type { HomeSummary } from "./tracks/home";
 import type {
   ChangeRequest,
   ScheduleBlock,
@@ -12,7 +13,7 @@ import type {
   Wish,
 } from "./types";
 
-export const SCREENS: Screen[] = ["calendar", "requests", "wishes", "todos", "travel", "settings"];
+export const SCREENS: Screen[] = ["calendar", "requests", "todos", "travel", "settings"];
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -29,7 +30,6 @@ export const state = {
   pendingDelete: null as string | null,
   pendingAutoScroll: true,
   jumpNowMinutes: null as number | null,
-  editingWish: null as string | null,
   editingTodo: null as string | null,
   editingTravel: null as string | null,
   blocks: [] as ScheduleBlock[],
@@ -46,6 +46,7 @@ export const state = {
   authMode: "login" as "login" | "signup",
   authNotice: null as string | null,
   toast: null as string | null,
+  homeTracks: null as HomeSummary | null,
 };
 
 export function subscribe(fn: Listener): () => void {
