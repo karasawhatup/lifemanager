@@ -1,6 +1,6 @@
 # 外部の AI からつなぐ
 
-Claude、ChatGPT、Cursor、そのほか MCP に対応した AI から、LIFEMANAGER の予定と英語学習の記録を読み書きします。サーバーは1つです。会話の生成と発音の採点はしません。保存してある会話と発音だけ読めます。
+Claude、ChatGPT、Cursor、そのほか MCP に対応した AI から、LIFEMANAGER の予定と ENGLISHMANAGER の記録を読み書きします。サーバーは1つです。会話の生成と発音の採点はしません。保存してある会話と発音だけ読めます。
 
 時刻の基準は **Asia/Tokyo** です。
 

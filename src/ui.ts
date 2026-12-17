@@ -202,7 +202,7 @@ function drawer(): string {
       <span><strong>習慣</strong><small>学習、筋トレ、食事、バイト</small></span>
     </a>
     <a class="nav-item" href="./english/">
-      <span><strong>英語学習</strong><small>会話、発音、表現、作文</small></span>
+      <span><strong>ENGLISHMANAGER</strong><small>会話、発音、表現、作文</small></span>
     </a>
     <div class="drawer-foot">Asia/Tokyo</div>
   </nav>`;
@@ -231,6 +231,7 @@ function trackSummary(): string {
   return `<div class="track-summary">
     <a class="track-link" href="./habits/"><strong>習慣</strong><span>${esc(habit)}</span></a>
     <a class="track-link" href="./projects/"><strong>長期プロジェクト</strong><span>${esc(project)}</span></a>
+    <a class="track-link" href="./english/"><strong>ENGLISHMANAGER</strong><span>会話、発音、表現、作文</span></a>
   </div>`;
 }
 
@@ -629,7 +630,7 @@ function mcpCard(): string {
   const endpoint = cfg.live ? `${cfg.url.replace(/\/$/, "")}/functions/v1/mcp` : "";
   if (state.mode === "demo" || !state.email) {
     return `<section class="note"><p class="kicker">MCP</p>
-      <p>Claude、ChatGPT、Cursor から予定、長期プロジェクト、習慣、英語学習を読み書きするトークンは、ログインしたあと、ここで作れます。Supabase の service_role キーは使いません。</p>
+      <p>Claude、ChatGPT、Cursor から予定、長期プロジェクト、習慣、ENGLISHMANAGER を読み書きするトークンは、ログインしたあと、ここで作れます。Supabase の service_role キーは使いません。</p>
       ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
     </section>`;
   }
@@ -656,7 +657,7 @@ function mcpCard(): string {
     })
     .join("");
   return `<section class="note"><p class="kicker">MCP</p>
-    <p>Claude、ChatGPT、Cursor に渡すトークンです。予定、長期プロジェクト、習慣、英語学習を読み書きします。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
+    <p>Claude、ChatGPT、Cursor に渡すトークンです。予定、長期プロジェクト、習慣、ENGLISHMANAGER を読み書きします。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
     ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
     ${state.mcpNotice ? `<p class="warn">${esc(state.mcpNotice)}</p>` : ""}
     ${fresh}
@@ -679,7 +680,7 @@ function settingsForm(settings: Settings): string {
   const fields: { id: string; label: string; value: number; min: number; max: number; step: number }[] = [
     { id: "set-buffer", label: "1日の余白（分）", value: settings.buffer_minutes_per_day, min: 0, max: 1440, step: 10 },
     { id: "set-prep", label: "登校前の準備（分）", value: settings.prep_minutes, min: 0, max: 600, step: 10 },
-    { id: "set-english", label: "英語学習（分）", value: settings.english_minutes_per_day, min: 0, max: 600, step: 10 },
+    { id: "set-english", label: "英語（分）", value: settings.english_minutes_per_day, min: 0, max: 600, step: 10 },
     { id: "set-meal", label: "食事（分）", value: settings.meal_minutes, min: 0, max: 300, step: 10 },
     { id: "set-bath", label: "風呂（分）", value: settings.bath_minutes, min: 0, max: 300, step: 10 },
     { id: "set-laundry", label: "洗濯の間隔（日）", value: settings.laundry_interval_days, min: 1, max: 30, step: 1 },

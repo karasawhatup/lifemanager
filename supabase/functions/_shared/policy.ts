@@ -70,7 +70,7 @@ export function decideGemini(input: {
       return {
         ok: false,
         status: 429,
-        error: `共有の Gemini キーは今日 ${LIMITS.geminiShared} 回までです。日本時間の日付が変わると戻ります。続けるには、英語学習のメニュー「Gemini のキー」に自分のキーを保存してください。`,
+        error: `共有の Gemini キーは今日 ${LIMITS.geminiShared} 回までです。日本時間の日付が変わると戻ります。続けるには、ENGLISHMANAGER のメニュー「Gemini のキー」に自分のキーを保存してください。`,
       };
     }
     return { ok: true, source: "shared", bucket: "gemini_shared", limit: LIMITS.geminiShared };
@@ -79,7 +79,7 @@ export function decideGemini(input: {
     ok: false,
     status: 403,
     error:
-      "会話を使うには、自分の Gemini API キーが必要です。英語学習のメニュー「Gemini のキー」を開き、Google AI Studio で作った無料のキーを保存してください。保存したキーは、あなたの会話だけに使い、画面には二度と出しません。",
+      "会話を使うには、自分の Gemini API キーが必要です。ENGLISHMANAGER のメニュー「Gemini のキー」を開き、Google AI Studio で作った無料のキーを保存してください。保存したキーは、あなたの会話だけに使い、画面には二度と出しません。",
   };
 }
 

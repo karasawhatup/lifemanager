@@ -26,7 +26,7 @@ import { emit, state } from "./state";
 import { scenarioLabel } from "./catalog";
 import { bindSpeaking, handleSpeakingAction, pronunciationPage, speakingPage } from "./speaking-ui";
 import { stopSpeaking } from "./conversation";
-import { installHint, installOffer, requestInstall } from "./pwa";
+import { ENGLISH_APP_NAME, appSwitch } from "../app-shell";
 import { paintToast, showToast } from "./toast";
 import { addDays, formatStamp, shortMonthDay, tokyoDate, weekdayOf } from "../time";
 import type {
@@ -129,8 +129,8 @@ function attention(screen: EngScreen): boolean {
 }
 
 function barTitle(screen: EngScreen): string {
-  if (screen === "home") return "英語学習";
-  return NAV.find((item) => item.id === screen)?.label ?? "英語学習";
+  if (screen === "home") return ENGLISH_APP_NAME;
+  return NAV.find((item) => item.id === screen)?.label ?? ENGLISH_APP_NAME;
 }
 
 function dialogKey(dialog: Dialog): string {
@@ -185,12 +185,12 @@ export function render(): void {
     }, 30);
   }
   lastDialogKey = key;
-  document.title = state.screen === "home" || state.booting ? "英語学習" : `${barTitle(state.screen)} · 英語学習`;
+  document.title = state.screen === "home" || state.booting ? ENGLISH_APP_NAME : `${barTitle(state.screen)} · ${ENGLISH_APP_NAME}`;
   paintToast();
 }
 
 function splash(): string {
-  return `<div class="splash" role="status"><div class="progress" aria-hidden="true"></div><p class="title">英語学習</p></div>`;
+  return `<div class="splash" role="status"><div class="progress" aria-hidden="true"></div><p class="title">${ENGLISH_APP_NAME}</p></div>`;
 }
 
 function page(): string {
@@ -199,7 +199,7 @@ function page(): string {
 }
 
 function workspace(): string {
-  return `<div class="workspace">${topBar()}<main class="content" data-keep-scroll="${state.screen}">${banners()}${body()}</main></div>`;
+  return `<div class="workspace">${topBar()}${appSwitch("english", "child")}<main class="content" data-keep-scroll="${state.screen}">${banners()}${body()}</main></div>`;
 }
 
 function banners(): string {
@@ -220,22 +220,6 @@ function banners(): string {
   return parts.join("");
 }
 
-function installCard(): string {
-  const offer = installOffer();
-  if (offer === "none") return "";
-  if (offer === "prompt") {
-    return `<section class="install-card" aria-label="ホーム画面に追加">
-      <h2>ホーム画面に追加</h2>
-      <p class="supporting">全画面のアプリとして開けます。アイコンから開くと、英語学習から始まります。</p>
-      <button type="button" class="btn filled" data-action="install">ホーム画面に追加</button>
-    </section>`;
-  }
-  return `<section class="install-card" aria-label="ホーム画面に追加">
-    <h2>ホーム画面に追加</h2>
-    <p class="supporting">${esc(installHint())}</p>
-  </section>`;
-}
-
 function topBar(): string {
   return `<header class="top-app-bar">
     <a class="icon-btn" href="../" aria-label="予定に戻る">${icon("calendar")}</a>
@@ -253,10 +237,9 @@ function menu(): string {
   } else {
     items.push(`<button type="button" role="menuitem" data-action="reset-demo">サンプルに戻す</button>`);
   }
-  if (installOffer() !== "none") {
-    items.push(`<button type="button" role="menuitem" data-action="install">ホーム画面に追加</button>`);
-  }
-  items.push(`<a role="menuitem" href="../">LIFEMANAGERを開く</a>`);
+  items.push(`<a role="menuitem" href="../">予定</a>`);
+  items.push(`<a role="menuitem" href="../projects/">長期プロジェクト</a>`);
+  items.push(`<a role="menuitem" href="../habits/">習慣</a>`);
   const who = state.mode === "demo" ? "デモ" : (state.email ?? "");
   return `<div class="menu" role="menu">
     <p class="menu-who">${esc(who)}</p>
@@ -279,11 +262,11 @@ function navButton(item: (typeof NAV)[number], className: string): string {
 }
 
 function rail(): string {
-  return `<nav class="nav-rail" aria-label="英語学習">${NAV.map((item) => navButton(item, "rail-item")).join("")}</nav>`;
+  return `<nav class="nav-rail" aria-label="${ENGLISH_APP_NAME}">${NAV.map((item) => navButton(item, "rail-item")).join("")}</nav>`;
 }
 
 function bar(): string {
-  return `<nav class="nav-bar" aria-label="英語学習">${NAV.map((item) => navButton(item, "bar-item")).join("")}</nav>`;
+  return `<nav class="nav-bar" aria-label="${ENGLISH_APP_NAME}">${NAV.map((item) => navButton(item, "bar-item")).join("")}</nav>`;
 }
 
 function fab(): string {
@@ -327,7 +310,7 @@ function home(): string {
     .filter((row) => row.status === "assigned")
     .sort((a, b) => (a.due_on ?? "9999-99-99").localeCompare(b.due_on ?? "9999-99-99"));
   const activities = todayActivity();
-  return `${installCard()}<section class="section">
+  return `<section class="section">
       <h2>今日の学習</h2>
       <p class="supporting">${esc(shortMonthDay(state.today))}（${esc(weekdayOf(state.today))}） · 目標は毎日1時間以上。単語、英作文、リスニング、スピーキング。</p>
       <div class="launch">
@@ -678,11 +661,11 @@ function loginPage(): string {
     navigator.onLine === false
       ? `<p class="banner">オフラインです。ログインにはネットが必要です。つながったら、もう一度開いてください。</p>`
       : "";
-  return `<div class="login">
+  return `<div class="login">${appSwitch("english", "child")}
     <a class="btn text" href="../">予定に戻る</a>
     ${offline}
     <div class="login-card">
-      <h1>英語学習</h1>
+      <h1>${ENGLISH_APP_NAME}</h1>
       <p class="supporting">${signup ? "メールアドレスで登録します。予定の画面と同じアカウントです。" : "LIFEMANAGER と同じメールアドレスとパスワードです。はじめての人は新規登録です。"}</p>
       ${state.authNotice ? `<p class="banner">${esc(state.authNotice)}</p>` : ""}
       ${navigator.onLine !== false && state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}
@@ -698,7 +681,6 @@ function loginPage(): string {
       ${signup ? "" : '<button type="button" class="btn text block" data-action="magic">メールのリンクでログイン</button>'}
       <p class="supporting">${signup ? "登録すると、" : ""}<a href="../terms.html">利用規約</a>と<a href="../privacy.html">プライバシーポリシー</a>${signup ? "に同意したことになります。" : ""}</p>
     </div>
-    ${installCard()}
   </div>`;
 }
 
@@ -925,12 +907,6 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   if (action === "close-menu") {
     state.menuOpen = false;
     emit();
-    return;
-  }
-  if (action === "install") {
-    state.menuOpen = false;
-    emit();
-    await requestInstall();
     return;
   }
   if (action === "close") {

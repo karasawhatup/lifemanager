@@ -36,9 +36,9 @@
 | --- | --- | --- |
 | 長期プロジェクト | `/projects/` | 資格や学期の目標。期間、節目とサブタスク、記録、振り返り、全体の進み具合 |
 | 習慣 | `/habits/` | くり返すこと。曜日、今日の記録、連続日数。学習と筋トレは専用の入力。食事とバイトは同じ形の簡単な入力 |
-| 英語学習 | `/english/` | 会話、発音、表現、教材、質問、英作文、課題 |
+| ENGLISHMANAGER | `/english/` | 会話、発音、表現、教材、質問、英作文、課題 |
 
-ホーム画面には、英語学習だけを別のアイコンで置けます。手順は [docs/english.md](docs/english.md) の「ホーム画面に追加する」です。会話と発音の鍵の入れ方は、同じ文書の「スピーキングを有効にする」です。
+ホーム画面に置くのは LIFEMANAGER 一つです。メニューの ENGLISHMANAGER を開いても、同じウィンドウのままです。アドレスは `/english/` のままなので、ブックマークと Supabase の Redirect URLs はそのまま使えます。会話と発音の鍵の入れ方は [docs/english.md](docs/english.md) の「スピーキングを有効にする」です。以前 `/english/` を「英語学習」という別アイコンで追加していた場合だけ、そのアイコンを外してください。
 
 ## デモモード
 
@@ -118,7 +118,7 @@ where id = 'YOUR_USER_ID';
 6. **Actions → Deploy speaking functions → Run workflow**。`conversation-reply`、`speech-token`、`account` の3つが載ります。GitHub の秘密は、いまスピーキングに入っているもので足ります。`service_role` は GitHub に足しません。関数の中の環境変数は Supabase が渡します。
 7. 長期プロジェクトと習慣を使うなら、下の「長期プロジェクトと習慣を足す」をやる。
 8. MCP を使うなら、[`supabase/mcp_tokens.sql`](supabase/mcp_tokens.sql) をまだなら Run し、**Actions → Deploy MCP function** を実行する。手順は [docs/mcp.md](docs/mcp.md)。長期プロジェクトのツールも、このデプロイに入ります。
-9. 会話は、各自が英語学習のメニュー **Gemini のキー** に、[Google AI Studio](https://aistudio.google.com/apikey) の無料キーを保存します。保存したキーは画面に戻りません。運営者のアカウントだけ、キーが無いあいだ共有キーを使えます（日本時間で1日40回）。自分のキーは1日80回まで、このアプリを通過できます。
+9. 会話は、各自が ENGLISHMANAGER のメニュー **Gemini のキー** に、[Google AI Studio](https://aistudio.google.com/apikey) の無料キーを保存します。保存したキーは画面に戻りません。運営者のアカウントだけ、キーが無いあいだ共有キーを使えます（日本時間で1日40回）。自分のキーは1日80回まで、このアプリを通過できます。
 10. 発音の採点（Azure の無料枠）は、運営者のアカウントだけ、日本時間で1日20回です。有料の契約には切り替えません。
 11. MCP は1分に60回まで、加えて日本時間で1日300回までです。読み書きトークンの直前の1件は、設定の **直前の AI の変更を戻す**、またはツール `undo_last_change` で戻せます。読むだけのトークンでは戻せません。
 
@@ -178,7 +178,7 @@ window.LIFEMANAGER_CONFIG = {
 
 1. Safari で公開 URL を開く。
 2. 共有ボタン → **ホーム画面に追加**。
-3. ホーム画面の LIFEMANAGER から開くと、全画面になります。
+3. ホーム画面の LIFEMANAGER から開くと、全画面になります。予定、長期プロジェクト、習慣、ENGLISHMANAGER は、この同じアプリの中で移れます。
 
 入力欄は拡大しないサイズにしてあります。画面上部と下部の安全領域（ノッチ、ホームバー）にも余白を取っています。
 
@@ -542,7 +542,7 @@ curl -s "$SUPABASE_URL/rest/v1/settings?owner_id=eq.$OWNER_ID&select=*" \
 
 ## 外部の AI からつなぐ（MCP）
 
-Claude、ChatGPT、Cursor など、こちらのボット以外の AI から、予定と英語学習を読み書きできます。入口は1つです。
+Claude、ChatGPT、Cursor など、こちらのボット以外の AI から、予定と ENGLISHMANAGER を読み書きできます。入口は1つです。
 
 ```text
 https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp
@@ -575,10 +575,10 @@ npm run preview
 - ログインできない: 確認メールのリンクをまだ開いていないか、パスワードが違います。ダッシュボードで作ったユーザーは Auto Confirm がオフだと失敗します。Authentication → Users で確認済みにするか、確認メールを開きます。
 - 「メールが未確認」と出る: 届いたリンクを開いてから、もう一度ログインします。
 - 新規登録できない: Authentication の **Allow new users to sign up** がオフです。オンにして、Site URL と Redirect URLs に予定と `/english/` の両方を入れます。
-- 会話で自分のキーを求められる: 運営者以外は、英語学習の **Gemini のキー** に自分の無料キーを保存します。
+- 会話で自分のキーを求められる: 運営者以外は、ENGLISHMANAGER の **Gemini のキー** に自分の無料キーを保存します。
 - 発音が使えない: 共有の Azure 無料枠は運営者のアカウントだけです。
 - 予定が空のまま: `config.js` の URL と anon key が公開後のページに入っているか、ログインしているかを見ます。ボットが入れた行の `owner_id` が、ログイン中のユーザーと違うとアプリには出ません。
 - 10分以外の時刻で保存できない: 仕様です。`09:05` は `09:00` か `09:10` にします。
 - ページが古い: ホーム画面のアプリを一度閉じて開き直します。`config.js` はネットワーク優先で取りにいきます。
 - プロジェクトが開けない: Supabase の無料枠が休止しています。ダッシュボードで Resume。
-- 英語学習の画面が空で「表がまだありません」と出る: [`supabase/english_schema.sql`](supabase/english_schema.sql) を SQL Editor で一度実行する。`config.js` は変更しない。手順は [docs/english.md](docs/english.md)。
+- ENGLISHMANAGER の画面が空で「表がまだありません」と出る: [`supabase/english_schema.sql`](supabase/english_schema.sql) を SQL Editor で一度実行する。`config.js` は変更しない。手順は [docs/english.md](docs/english.md)。

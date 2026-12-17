@@ -1,3 +1,4 @@
+import { appSwitch, type AppPlace } from "../app-shell";
 import { tracks } from "./session";
 
 const DAYS = ["日", "月", "火", "水", "木", "金", "土"];
@@ -63,17 +64,17 @@ export function dialogFrame(title: string, body: string): string {
   return `<div class="scrim-layer"><button type="button" class="scrim" data-action="close" aria-label="閉じる"></button><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"><h2 id="dlg-title">${esc(title)}</h2>${body}</div></div>`;
 }
 
-export function shell(title: string, body: string, opts: { detail: boolean; fabLabel: string | null }): string {
+export function shell(title: string, body: string, opts: { app: AppPlace; detail: boolean; fabLabel: string | null }): string {
   const back = opts.detail
     ? `<button type="button" class="bar-link" data-action="back">戻る</button>`
     : `<a class="bar-link" href="../">予定</a>`;
   const fab = opts.fabLabel ? `<button type="button" class="fab" data-action="add" aria-label="${esc(opts.fabLabel)}">+</button>` : "";
-  return `<div class="shell"><header class="top-app-bar">${back}<h1>${esc(title)}</h1></header><main class="content">${body}</main>${fab}</div>`;
+  return `<div class="shell"><header class="top-app-bar">${back}<h1>${esc(title)}</h1></header>${appSwitch(opts.app, "child")}<main class="content">${body}</main>${fab}</div>`;
 }
 
-export function loginView(appName: string): string {
+export function loginView(appName: string, app: AppPlace): string {
   const signup = tracks.authMode === "signup";
-  return `<div class="login">
+  return `<div class="login">${appSwitch(app, "child")}
     <a class="bar-link" href="../">予定に戻る</a>
     <div class="login-card">
       <h1>${esc(appName)}</h1>

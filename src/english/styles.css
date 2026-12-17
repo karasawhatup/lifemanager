@@ -197,21 +197,42 @@ a { color: var(--md-sys-color-primary); }
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
 }
-.install-card {
-  background: var(--md-sys-color-surface-container-low);
-  border-radius: 12px;
-  padding: 16px;
-  margin: 0 0 20px;
+.app-switch {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+  background: var(--md-sys-color-surface);
 }
-.install-card h2 {
-  margin: 0 0 4px;
-  font-size: 16px;
-  line-height: 24px;
+.workspace > .app-switch {
+  position: sticky;
+  top: calc(64px + env(safe-area-inset-top));
+  z-index: 4;
+}
+.app-switch a {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-surface-container);
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.15px;
+  letter-spacing: 0.1px;
 }
-.install-card .supporting { margin-bottom: 0; }
-.install-card .btn { margin-top: 12px; }
+.app-switch a[aria-current="page"] {
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+}
+.login .app-switch {
+  position: static;
+  background: transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
 
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .stat-grid.three { grid-template-columns: 1fr; }

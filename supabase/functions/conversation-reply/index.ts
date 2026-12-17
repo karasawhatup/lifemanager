@@ -147,7 +147,7 @@ function replyText(payload: unknown): string {
 }
 
 const SHARED_KEY_MISSING =
-  "共有の Gemini キーがサーバーにありません。運営者が GitHub Actions の秘密を確認し、Deploy speaking functions を再実行してください。自分のキーを英語学習の「Gemini のキー」に保存すれば、共有キーなしでも会話できます。";
+  "共有の Gemini キーがサーバーにありません。運営者が GitHub Actions の秘密を確認し、Deploy speaking functions を再実行してください。自分のキーをENGLISHMANAGER の「Gemini のキー」に保存すれば、共有キーなしでも会話できます。";
 
 async function chooseKey(user: AuthedUser): Promise<{ key: string } | Response> {
   const owner = isOwnerAccount(user.appMetadata);
@@ -193,7 +193,7 @@ async function chooseKey(user: AuthedUser): Promise<{ key: string } | Response> 
     const error =
       decision.source === "byok"
         ? `今日の会話は ${decision.limit} 回までです。日本時間の日付が変わると戻ります。これはこのアプリ側の回数で、Google 側の無料枠とは別です。`
-        : `共有の Gemini キーは今日 ${decision.limit} 回までです。日本時間の日付が変わると戻ります。続けるには、英語学習のメニュー「Gemini のキー」に自分のキーを保存してください。`;
+        : `共有の Gemini キーは今日 ${decision.limit} 回までです。日本時間の日付が変わると戻ります。続けるには、ENGLISHMANAGER のメニュー「Gemini のキー」に自分のキーを保存してください。`;
     return json({ error }, 429);
   }
 
