@@ -4,8 +4,10 @@ import "./styles.css";
 import { boot, reloadSilent } from "./api";
 import { state, subscribe } from "./state";
 import { todayTokyo } from "../time";
+import { startEnglishPwa } from "./pwa";
 import { bindEnglish, render, syncScreenFromHash } from "./ui";
 
+startEnglishPwa();
 syncScreenFromHash();
 subscribe(render);
 bindEnglish();
@@ -28,8 +30,3 @@ document.addEventListener("visibilitychange", () => {
   else render();
 });
 
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("../sw.js").catch(() => undefined);
-  });
-}
