@@ -127,6 +127,22 @@ button:disabled { opacity: 0.55; }
   color: var(--faint);
   font-size: 11px;
 }
+.track-summary {
+  display: grid;
+  gap: 8px;
+  margin: 4px 16px 8px;
+}
+.track-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.track-link strong { display: block; font-size: 13px; font-weight: 600; }
+.track-link span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .icon-btn, .arrow, .today-btn {
   width: 44px;
   height: 44px;
@@ -325,6 +341,7 @@ button:disabled { opacity: 0.55; }
 .card.is-done .card-title { text-decoration: line-through; }
 .card-title { font-size: 15px; font-weight: 600; line-height: 1.45; }
 .card-meta { margin-top: 3px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+.note a { color: var(--accent); }
 .card-actions { grid-column: 2; display: flex; gap: 8px; }
 .card.travel-card { grid-template-columns: 1fr; }
 .card.travel-card .card-actions { grid-column: 1; }
@@ -398,7 +415,29 @@ textarea { min-height: 96px; resize: vertical; }
   border-radius: 12px;
   border: 1px solid var(--line);
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
+.token-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 16px;
+  line-height: 1.45;
+  word-break: break-all;
+  background: #0c0d11;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 8px 0 12px;
+}
+.mcp-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mcp-row.is-revoked { opacity: 0.45; }
+.mcp-row .card-title { font-size: 14px; }
 
 .btn, .text-btn {
   border-radius: 999px;

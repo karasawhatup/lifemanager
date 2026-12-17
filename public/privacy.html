@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>プライバシーポリシー · LIFEMANAGER</title>
+    <style>
+      :root { color-scheme: light; }
+      body { margin: 0; background: #f8f9ff; color: #191c20; font: 16px/1.7 "Hiragino Sans", "Noto Sans JP", sans-serif; }
+      main { max-width: 40rem; margin: 0 auto; padding: 28px 20px 64px; }
+      h1 { font-size: 28px; font-weight: 500; letter-spacing: 0; margin: 0 0 8px; }
+      h2 { font-size: 18px; font-weight: 500; margin: 28px 0 8px; }
+      p, li { margin: 0 0 10px; }
+      a { color: #0058be; }
+      .meta { color: #44474e; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="meta"><a href="./">LIFEMANAGER</a> · <a href="./projects/">長期プロジェクト</a> · <a href="./habits/">習慣</a> · <a href="./english/">英語学習</a> · <a href="./terms.html">利用規約</a></p>
+      <h1>プライバシーポリシー</h1>
+      <p class="meta">2026年12月14日</p>
+      <p>このアプリは個人の実験です。データは消えることがあります。バックアップや、消えたデータの復旧は約束しません。</p>
+      <h2>保存するもの</h2>
+      <ul>
+        <li>アカウントのメールアドレスと、ログインに必要な情報</li>
+        <li>自分で入れた予定、Todo、やりたいこと、起床と就寝、移動時間、設定</li>
+        <li>長期プロジェクト（目標、節目、記録、振り返り）と、習慣の記録（学習、筋トレ、食事、バイト、自分で足した指標）</li>
+        <li>英語学習の記録（表現、教材、質問、作文、課題、会話の文字起こし、発音の点数）</li>
+        <li>任意で保存した Gemini API キー。サーバーにだけ置き、保存したあとは画面にも他のユーザーにも返しません</li>
+      </ul>
+      <p>デモモード（接続先が空のとき）のサンプルは、そのブラウザの中だけに残り、サーバーには送りません。</p>
+      <h2>第三者</h2>
+      <p>このアプリは、次の事業者にデータを処理させます。</p>
+      <ul>
+        <li><a href="https://supabase.com">Supabase</a>：アカウントと、上の保存データを置きます。認証とデータベースです。</li>
+        <li><a href="https://ai.google.dev/gemini-api">Google Gemini</a>：会話を使うとき、その会話の文章を Gemini に送ります。自分のキーを保存しているときは、そのキーで送ります。運営者のアカウントが共有キーを使うときだけ、運営者のキーで送ります。Google の無料枠では、送った文章が製品の改善に使われることがあります。</li>
+        <li><a href="https://azure.microsoft.com/products/ai-services/ai-speech">Microsoft Azure AI Speech</a>：発音の採点を使うとき、読んだ音声を Azure に送ります。この機能は運営者のアカウントだけが、無料枠の範囲で使います。</li>
+      </ul>
+      <p>会話や発音を使わない人の文章や音声は、Gemini にも Azure にも送りません。広告のための販売もしません。</p>
+      <h2>キーの扱い</h2>
+      <p>Gemini のキーは、ログインした本人の依頼でサーバーに保存します。ほかの利用者の画面や API の応答には含めません。消すと、そのキーでは会話できなくなります。Google 側のキーの無効化は、Google AI Studio で行ってください。</p>
+      <h2>保持と削除</h2>
+      <p>実験のため、データをいつまで残すかは決まっていません。プロジェクトの休止や削除で、全部消えることがあります。アカウントを消したいときは、GitHub の <a href="https://github.com/karasawhatup/lifemanager">karasawhatup/lifemanager</a> から運営者に連絡してください。ログアウトは各画面からできます。</p>
+    </main>
+  </body>
+</html>

@@ -1,4 +1,12 @@
-import { clipError, isResponse, json, preflight, requireUser } from "../_shared/auth.ts";
+import { clipError, isResponse, json, preflight, requireUser, type AuthedUser } from "../_shared/auth.ts";
+import {
+  decideGemini,
+  isOwnerAccount,
+  MIGRATION_HINT,
+  tokyoDay,
+  type GeminiDecision,
+} from "../_shared/policy.ts";
+import { consumeDaily, readDaily, readGeminiKey, ServerDataError } from "../_shared/server-db.ts";
 
 const MODEL = "gemini-3.8-flash";
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
@@ -138,6 +146,62 @@ function replyText(payload: unknown): string {
     .trim();
 }
 
+const SHARED_KEY_MISSING =
+  "共有の Gemini キーがサーバーにありません。運営者が GitHub Actions の秘密を確認し、Deploy speaking functions を再実行してください。自分のキーを英語学習の「Gemini のキー」に保存すれば、共有キーなしでも会話できます。";
+
+async function chooseKey(user: AuthedUser): Promise<{ key: string } | Response> {
+  const owner = isOwnerAccount(user.appMetadata);
+  let byok: string | null = null;
+  try {
+    byok = await readGeminiKey(user.id);
+  } catch (err) {
+    if (err instanceof ServerDataError && err.kind === "missing") {
+      if (!owner) return json({ error: MIGRATION_HINT }, 503);
+      byok = null;
+    } else {
+      return json({ error: "キーを確認できませんでした。しばらく待ってからもう一度試してください。" }, 503);
+    }
+  }
+
+  const day = tokyoDay(new Date());
+  let byokCount = 0;
+  let sharedCount = 0;
+  try {
+    if (byok) byokCount = await readDaily(user.id, "gemini_byok", day);
+    if (owner && !byok) sharedCount = await readDaily(user.id, "gemini_shared", day);
+  } catch (err) {
+    if (err instanceof ServerDataError && err.kind === "missing") return json({ error: MIGRATION_HINT }, 503);
+    return json({ error: "今日の回数を確認できませんでした。しばらく待ってからもう一度試してください。" }, 503);
+  }
+
+  const decision: GeminiDecision = decideGemini({
+    isOwner: owner,
+    hasByok: byok != null,
+    byokCount,
+    sharedCount,
+  });
+  if (!decision.ok) return json({ error: decision.error }, decision.status);
+
+  let allowed = false;
+  try {
+    allowed = await consumeDaily(user.id, decision.bucket, day, decision.limit);
+  } catch (err) {
+    if (err instanceof ServerDataError && err.kind === "missing") return json({ error: MIGRATION_HINT }, 503);
+    return json({ error: "今日の回数を記録できませんでした。しばらく待ってからもう一度試してください。" }, 503);
+  }
+  if (!allowed) {
+    const error =
+      decision.source === "byok"
+        ? `今日の会話は ${decision.limit} 回までです。日本時間の日付が変わると戻ります。これはこのアプリ側の回数で、Google 側の無料枠とは別です。`
+        : `共有の Gemini キーは今日 ${decision.limit} 回までです。日本時間の日付が変わると戻ります。続けるには、英語学習のメニュー「Gemini のキー」に自分のキーを保存してください。`;
+    return json({ error }, 429);
+  }
+
+  const key = decision.source === "byok" ? (byok ?? "") : (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
+  if (!key) return json({ error: decision.source === "byok" ? "保存したキーを読めませんでした。もう一度保存してください。" : SHARED_KEY_MISSING }, 503);
+  return { key };
+}
+
 Deno.serve(async (req) => {
   const early = preflight(req);
   if (early) return early;
@@ -168,10 +232,9 @@ Deno.serve(async (req) => {
   if (scenario === "custom" && !topic) return json({ error: "話題を入力してください" }, 400);
   if (!MINUTES.has(minutes)) return json({ error: "分数は 5、10、15、20 のどれかです" }, 400);
 
-  const apiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
-  if (!apiKey) {
-    return json({ error: "GEMINI_API_KEY がまだありません。GitHub の秘密を入れて、Deploy speaking functions を実行してください。" }, 503);
-  }
+  const chosen = await chooseKey(user);
+  if (isResponse(chosen)) return chosen;
+  const apiKey = chosen.key;
 
   const turns = historyOf(body.history);
   const system = mode === "feedback" ? FEEDBACK_RULES : tutorRules(scenario, level, topic, minutes);

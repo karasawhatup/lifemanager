@@ -1,6 +1,6 @@
 # LIFEMANAGER
 
-XOLDA の1日を、10分単位で見るためのアプリです。起きた時刻と寝た時刻、予定ができたかどうか、移動にかかる時間、小さなやりたいこと、Todo、その場の変更要望を残します。
+1日を、10分単位で見るためのアプリです。起きた時刻と寝た時刻、予定ができたかどうか、移動にかかる時間、Todo、その場の変更要望を残します。長く続く目標は長期プロジェクトに、くり返す学習・筋トレ・食事・バイトは習慣に、中身ごと残します。実験公開で、メールアドレスがあれば誰でも登録できます。
 
 データは [Supabase](https://supabase.com) に置きます。スマホのアプリと、予定を組むボット（AI）が、同じ表を読み書きします。Supabase をつなぐ前でも、サンプル入りのデモモードで画面を触できます。
 
@@ -22,16 +22,23 @@ XOLDA の1日を、10分単位で見るためのアプリです。起きた時�
 
 | 画面 | 何をするか |
 | --- | --- |
-| 今日の予定 | 10分ごとの1日。予定をタップして「できた / 見送った / まだ」。空いている行をタップして、その時刻に起床・就寝、または予定を追加。下の「いま起床」「いま就寝」は、今の10分区切りに記録する |
+| 今日の予定 | 10分ごとの1日。予定をタップして「できた / 見送った / まだ」。空いている行をタップして、その時刻に起床・就寝、または予定を追加。下の「いま起床」「いま就寝」は、今の10分区切りに記録する。今日の習慣でまだ記録していないものと、いちばん近い節目も出る |
 | 修正の要望 | いまの予定を変えたいことを文章で送る。ボットが返事を書くと、ここに出る |
-| 小さなやりたいこと | 行きたい店、一人カラオケ、ゲームなど。全部を毎日の予定に入れるものではない |
 | Todo | 緊急な順に A / B / C。期限と分数は任意。分数は10分単位 |
 | 移動時間 | 場所から場所へ何分かかるか。家→大学は20分、サークルは30分が最初の目安 |
 | 設定 | ログインと、ボットが読む数字（余白、準備、英語、食事、風呂、洗濯、1日の長さ） |
 
 「いま 00:28」のような時刻をタップすると、タイムラインの現在時刻の線まで動きます。線は選んでいる日が今日のときだけ出ます。
 
-左のメニューの **英語学習** から、会話・発音・表現・教材・質問・英作文・課題の画面へ移れます。ログインは同じです。ホーム画面には、英語学習だけを別のアイコンで置けます。手順は [docs/english.md](docs/english.md) の「ホーム画面に追加する」です。会話と発音の鍵の入れ方は、同じ文書の「スピーキングを有効にする」です。
+左のメニューから、別の画面へ移れます。ログインは同じです。
+
+| 画面 | アドレス | 何をするか |
+| --- | --- | --- |
+| 長期プロジェクト | `/projects/` | 資格や学期の目標。期間、節目とサブタスク、記録、振り返り、全体の進み具合 |
+| 習慣 | `/habits/` | くり返すこと。曜日、今日の記録、連続日数。学習と筋トレは専用の入力。食事とバイトは同じ形の簡単な入力 |
+| 英語学習 | `/english/` | 会話、発音、表現、教材、質問、英作文、課題 |
+
+ホーム画面には、英語学習だけを別のアイコンで置けます。手順は [docs/english.md](docs/english.md) の「ホーム画面に追加する」です。会話と発音の鍵の入れ方は、同じ文書の「スピーキングを有効にする」です。
 
 ## デモモード
 
@@ -53,7 +60,7 @@ XOLDA の1日を、10分単位で見るためのアプリです。起きた時�
 6. 成功すれば、**Table Editor** に次の表がある。
    - `schedule_blocks` 予定
    - `todos` Todo
-   - `wishes` やりたいこと
+   - `wishes` やりたいこと（画面からは外しました。表と中身は残します）
    - `wake_sleep_logs` 起床・就寝
    - `change_requests` 修正の要望
    - `travel_times` 移動時間
@@ -62,15 +69,18 @@ XOLDA の1日を、10分単位で見るためのアプリです。起きた時�
    - **Project URL**（`https://xxxx.supabase.co`）をコピーする。
    - 公開してよい鍵をコピーする。名前は `anon` `public`。長い文字列で、`eyJ` で始まることが多い。新しい画面では `publishable` と書いてあることもある。
    - `service_role` や `secret` と書いてある鍵は、ここではコピーしない。
-8. **Authentication → Users → Add user → Create new user**。
-   - 自分のメールアドレスとパスワード。
-   - **Auto Confirm User** をオン。これを忘れるとログインできない。
-   - ユーザーはこの1人だけにする。
-9. メールの設定に「新規ユーザーの登録を許可」があればオフにする。知らない人が自分でアカウントを作れないようにする。
-10. **Authentication → URL Configuration**。
-    - Site URL: `https://karasawhatup.github.io/lifemanager/`
-    - Redirect URLs にも同じ URL を追加する。
-    - メールのリンクでログインするときに必要。パスワードで入るだけなら、あとからでもよい。
+8. **Authentication → Sign In / Providers → Email**。
+   - Email をオン。
+   - **Allow new users to sign up**（新規ユーザーの登録）をオン。
+   - **Confirm email** をオン。登録した人は、届いたリンクを開いてからログインする。
+9. **Authentication → URL Configuration**。
+   - Site URL: `https://karasawhatup.github.io/lifemanager/`
+   - Redirect URLs に次の2つを追加する。
+     - `https://karasawhatup.github.io/lifemanager/`
+     - `https://karasawhatup.github.io/lifemanager/english/`
+     - `https://karasawhatup.github.io/lifemanager/projects/`
+     - `https://karasawhatup.github.io/lifemanager/habits/`
+10. 最初のアカウントは、公開後の画面の **新規登録** でも、**Authentication → Users → Add user** でも作れる。ダッシュボードで作るときは **Auto Confirm User** をオンにする。
 11. SQL Editor で次を実行し、出た `id` を控える。これがボット用の `OWNER_ID`。
 
 ```sql
@@ -82,6 +92,56 @@ select id, email from auth.users;
 ### Realtime
 
 `schema.sql` の最後で、ボットが予定を書き換えたときアプリが自動で追随するよう、各表を Realtime に載せています。SQL の最後に publication が無いという notice が出たときだけ、**Database → Publications** で上の7つの表を有効にしてください。
+
+## 実験公開にする（一度だけ）
+
+すでにこの Supabase で予定を使っているとき用です。新しいプロジェクトは、上の「Supabase を作る」を済ませてから、同じことをします。`service_role` も Gemini のキーも Azure のキーも、`config.js` やこのリポジトリには書きません。
+
+1. この変更が `main` に入ったあと、GitHub Actions のページ公開が終わるまで待つ。
+2. Supabase の **SQL Editor → New query**。[`supabase/public_release.sql`](supabase/public_release.sql) を開き、中身を**全部**貼って **Run**。
+   - もう一度 Run しても、入っている予定や英語の記録は消えません。
+   - すでに `owner_id` がある行は、その所有者のままです。空の行だけ、運営者のアカウントに付きます。
+   - 結果の notice に、運営者として印が付いたメールアドレスが出ます。予定をいちばん多く持っているアカウント、いなければいちばん古いアカウントです。すでに印があるときは、その人のまま変えません。
+3. 印が自分でなければ、SQL Editor で直す。`YOUR_USER_ID` は、手順2の `select id, email from auth.users;` で見た自分の `id` に置き換える。他人の id は書きません。
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) - 'lifemanager_owner';
+
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"lifemanager_owner": true}'::jsonb
+where id = 'YOUR_USER_ID';
+```
+
+4. **Authentication → Sign In / Providers → Email** で、新規登録をオン、メール確認をオンにする。Site URL と Redirect URLs は上の手順9のとおり、予定、`/english/`、`/projects/`、`/habits/` です。
+5. 一度ログアウトして、自分のメールで入り直す。自分の予定がそのまま見えれば、行の所有者はそのままです。
+6. **Actions → Deploy speaking functions → Run workflow**。`conversation-reply`、`speech-token`、`account` の3つが載ります。GitHub の秘密は、いまスピーキングに入っているもので足ります。`service_role` は GitHub に足しません。関数の中の環境変数は Supabase が渡します。
+7. 長期プロジェクトと習慣を使うなら、下の「長期プロジェクトと習慣を足す」をやる。
+8. MCP を使うなら、[`supabase/mcp_tokens.sql`](supabase/mcp_tokens.sql) をまだなら Run し、**Actions → Deploy MCP function** を実行する。手順は [docs/mcp.md](docs/mcp.md)。長期プロジェクトのツールも、このデプロイに入ります。
+9. 会話は、各自が英語学習のメニュー **Gemini のキー** に、[Google AI Studio](https://aistudio.google.com/apikey) の無料キーを保存します。保存したキーは画面に戻りません。運営者のアカウントだけ、キーが無いあいだ共有キーを使えます（日本時間で1日40回）。自分のキーは1日80回まで、このアプリを通過できます。
+10. 発音の採点（Azure の無料枠）は、運営者のアカウントだけ、日本時間で1日20回です。有料の契約には切り替えません。
+11. MCP は1分に60回まで、加えて日本時間で1日300回までです。読み書きトークンの直前の1件は、設定の **直前の AI の変更を戻す**、またはツール `undo_last_change` で戻せます。読むだけのトークンでは戻せません。
+
+## 長期プロジェクトと習慣を足す（一度だけ）
+
+新しいプロジェクトでも、すでに予定を使っているプロジェクトでも、同じです。`service_role` も API キーも、このファイルには書きません。
+
+1. Supabase の **SQL Editor → New query**。
+2. [`supabase/life_tracks.sql`](supabase/life_tracks.sql) を開き、中身を**全部**貼って **Run**。
+3. もう一度 Run しても、予定、英語の記録、小さなやりたいことは消えません。
+4. **Table Editor** に次の表が増えます。
+   - `long_projects` 長期プロジェクト
+   - `project_milestones` 節目とサブタスク
+   - `habit_tasks` 習慣
+   - `life_logs` 記録。日付、指標名、数値、単位、メモ。学習も筋トレのセットも食事も、この1つの形
+5. **Authentication → URL Configuration** の Redirect URLs に、上の `/projects/` と `/habits/` があることを確認する。
+6. ページを開き直す。メニューの **長期プロジェクト** と **習慣** から入れます。
+
+`wishes`（小さなやりたいこと）の表は残しています。画面の一覧からは外しました。未了の行が残っている人は、**設定** に「習慣にする」「長期プロジェクトにする」が出ます。移すと済んだことになりますが、元の行は削除しません。MCP の wish ツールも残しています。
+
+習慣は、任意で1つの長期プロジェクトにつながります。つながった習慣の記録は、プロジェクトの目標（同じ指標名と単位）に合計されます。たとえば目標の指標が「英語」、単位が「分」なら、つながった学習の分数がそこに入ります。
+
+記録の種類は表では分けません。本体の画面は、指標名・数値・単位・メモだけです。学習と筋トレの入力はプラグインで、外すとふつうの記録に戻ります。足し方は [docs/plugins.md](docs/plugins.md) です。新しい種類のために表を増やしません。
 
 ## config.js を入れる
 
@@ -138,7 +198,8 @@ window.LIFEMANAGER_CONFIG = {
 - 洗濯は `laundry_interval_days`（初期値 3）日に一度。
 - Todo は A、次に B、次に C。`estimated_minutes` を予定の長さの目安にする。
 - Moodle の課題はカテゴリ `moodle`。
-- `wishes` は小さなやりたいこと。毎日全部は入れない。
+- `wishes` は小さなやりたいこと。画面からは外したが、表は残っている。毎日全部は入れない。
+- 長期プロジェクトと習慣は予定のブロックではない。`life_logs` を、日付・指標名・数値・単位・メモの形で読む。
 - `change_requests` の `open` を読み、予定を直したあと `bot_response` に文章を書き、`status` を `handled` にする。
 - その日のボットの予定を差し替えるときは、`source=bot` のブロックだけ消してから入れ直す。`source=app`（自分で入れた予定）は残す。
 - 時刻が重ならないように置く。アプリは重なりを禁止しないが、画面には警告を出す。
@@ -450,7 +511,7 @@ curl -s -X POST "$SUPABASE_URL/rest/v1/travel_times?on_conflict=owner_id,from_pl
 
 | 列 | 初期値 | 意味 |
 | --- | --- | --- |
-| display_name | XOLDA | 画面の名前 |
+| display_name | あなた | 画面の名前。新規の行の初期値。すでに入っている名前は変わらない |
 | timezone | Asia/Tokyo | 固定で使ってよい |
 | buffer_minutes_per_day | 120 | 余白の最低分数。移動と準備は含めない |
 | prep_minutes | 40 | 家を出る前の準備 |
@@ -479,6 +540,18 @@ curl -s "$SUPABASE_URL/rest/v1/settings?owner_id=eq.$OWNER_ID&select=*" \
 | `open_change_requests` | `status=open` |
 | `open_todos` | `status=open` |
 
+## 外部の AI からつなぐ（MCP）
+
+Claude、ChatGPT、Cursor など、こちらのボット以外の AI から、予定と英語学習を読み書きできます。入口は1つです。
+
+```text
+https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp
+```
+
+AI に渡すのは、設定画面で作る個人トークンだけです。Supabase の `service_role` キーは渡しません。トークンは SHA-256 のハッシュだけを保存し、全文は作ったとき一度だけ表示します。権限は「読むだけ」と「読み書き」です。削除は、AI が `confirm: true` を付けたときだけ動きます。
+
+手順、Claude / ChatGPT / Cursor の設定例、デプロイに必要な GitHub の秘密は [docs/mcp.md](docs/mcp.md) です。
+
 ## ローカルで動かす
 
 Node.js 20 以降。
@@ -499,8 +572,11 @@ npm run preview
 
 ## 困ったとき
 
-- ログインできない: ユーザー作成時の Auto Confirm がオフだと失敗します。Authentication → Users でそのユーザーを確認済みにするか、作り直します。
-- 「メールが未確認」と出る: 同上です。
+- ログインできない: 確認メールのリンクをまだ開いていないか、パスワードが違います。ダッシュボードで作ったユーザーは Auto Confirm がオフだと失敗します。Authentication → Users で確認済みにするか、確認メールを開きます。
+- 「メールが未確認」と出る: 届いたリンクを開いてから、もう一度ログインします。
+- 新規登録できない: Authentication の **Allow new users to sign up** がオフです。オンにして、Site URL と Redirect URLs に予定と `/english/` の両方を入れます。
+- 会話で自分のキーを求められる: 運営者以外は、英語学習の **Gemini のキー** に自分の無料キーを保存します。
+- 発音が使えない: 共有の Azure 無料枠は運営者のアカウントだけです。
 - 予定が空のまま: `config.js` の URL と anon key が公開後のページに入っているか、ログインしているかを見ます。ボットが入れた行の `owner_id` が、ログイン中のユーザーと違うとアプリには出ません。
 - 10分以外の時刻で保存できない: 仕様です。`09:05` は `09:00` か `09:10` にします。
 - ページが古い: ホーム画面のアプリを一度閉じて開き直します。`config.js` はネットワーク優先で取りにいきます。

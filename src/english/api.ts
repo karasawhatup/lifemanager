@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { postAccount } from "../account-client";
 import { clearEnglishDemo, loadEnglishDemo, saveEnglishDemo, seedEnglish } from "./demo";
 import { emit, state } from "./state";
 import { readConfig } from "../config";
@@ -103,13 +104,15 @@ function humanError(err: unknown): string {
 
 function authError(raw: string): string {
   if (/invalid login/i.test(raw)) return "メールアドレスまたはパスワードが違います";
-  if (/email not confirmed/i.test(raw)) {
-    return "メールが未確認です。Supabaseでユーザーを作るとき Auto Confirm をオンにしてください";
+  if (/email not confirmed/i.test(raw)) return "確認メールのリンクを開いてから、もう一度ログインしてください";
+  if (/already registered|already exists/i.test(raw)) return "そのメールは登録済みです。ログインしてください";
+  if (/password should be at least|at least 6/i.test(raw)) return "パスワードは6文字以上にしてください";
+  if (/signups not allowed/i.test(raw)) {
+    return "新規登録がまだ許可されていません。運営者が Supabase の Authentication でサインアップをオンにする必要があります";
   }
-  if (/user not found|signups not allowed|not authorized/i.test(raw)) {
-    return "そのメールのユーザーがありません。LIFEMANAGERと同じユーザーで入ってください";
-  }
-  return "ログインできませんでした。URLとanon key、ユーザー作成を確認してください";
+  if (/rate limit/i.test(raw)) return "メールの送信が多すぎます。しばらく待ってからもう一度試してください";
+  if (/user not found/i.test(raw)) return "そのメールのユーザーがありません。新規登録するか、メールアドレスを確認してください";
+  return "ログインできませんでした。メールアドレスとパスワード、確認メールを確認してください";
 }
 
 function guard(): Result {
@@ -254,6 +257,7 @@ async function loadLive(): Promise<Result> {
 
   state.connected = true;
   state.loadError = null;
+  await refreshAccount();
   return { ok: true };
 }
 
@@ -312,6 +316,9 @@ function clearLiveData(): void {
   state.assignments = [];
   state.speakingSessions = [];
   state.pronunciationAttempts = [];
+  state.geminiHasKey = false;
+  state.accountIsOwner = false;
+  state.accountLoaded = false;
 }
 
 function missingTable(error: { message?: string; code?: string } | null): boolean {
@@ -498,6 +505,34 @@ export async function signInPassword(email: string, password: string): Promise<R
   return { ok: true };
 }
 
+export async function signUpPassword(email: string, password: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  if (password.length < 6) return { ok: false, error: "パスワードは6文字以上にしてください" };
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo: redirectTo() },
+  });
+  if (error) return { ok: false, error: authError(error.message) };
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return { ok: false, error: "そのメールは登録済みです。ログインしてください" };
+  }
+  if (!data.session) {
+    state.email = null;
+    state.authNotice = "確認メールを送りました。届いたリンクを開いてから、ログインしてください。";
+    return { ok: true };
+  }
+  state.email = data.session.user.email ?? email;
+  state.authNotice = null;
+  const loaded = await loadLive();
+  if (!loaded.ok) {
+    state.loadError = loaded.error;
+    return loaded;
+  }
+  subscribeRealtime();
+  return { ok: true };
+}
+
 export async function signInMagic(email: string): Promise<Result> {
   if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
   const { error } = await supabase.auth.signInWithOtp({
@@ -505,6 +540,34 @@ export async function signInMagic(email: string): Promise<Result> {
     options: { emailRedirectTo: redirectTo(), shouldCreateUser: false },
   });
   if (error) return { ok: false, error: authError(error.message) };
+  return { ok: true };
+}
+
+export async function refreshAccount(): Promise<void> {
+  if (!supabase || state.mode !== "live" || !state.email) return;
+  const cfg = readConfig();
+  const result = await postAccount(supabase, cfg.url, cfg.anonKey, { action: "status" });
+  if (!result.ok) return;
+  state.accountLoaded = true;
+  state.geminiHasKey = result.data.has_gemini_key === true;
+  state.accountIsOwner = result.data.is_owner === true;
+}
+
+export async function saveGeminiKey(key: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  const cfg = readConfig();
+  const result = await postAccount(supabase, cfg.url, cfg.anonKey, { action: "save_gemini", gemini_api_key: key.trim() });
+  if (!result.ok) return result;
+  state.geminiHasKey = true;
+  return { ok: true };
+}
+
+export async function clearGeminiKey(): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  const cfg = readConfig();
+  const result = await postAccount(supabase, cfg.url, cfg.anonKey, { action: "clear_gemini" });
+  if (!result.ok) return result;
+  state.geminiHasKey = false;
   return { ok: true };
 }
 

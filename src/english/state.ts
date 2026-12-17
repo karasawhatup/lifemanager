@@ -69,7 +69,11 @@ export const state = {
   essayFilter: "all" as "all" | "pending" | "corrected",
   assignmentFilter: "all" as "all" | "assigned" | "submitted" | "reviewed",
   authEmail: "",
+  authMode: "login" as "login" | "signup",
   authNotice: null as string | null,
+  geminiHasKey: false,
+  accountIsOwner: false,
+  accountLoaded: false,
   toast: null as string | null,
 };
 

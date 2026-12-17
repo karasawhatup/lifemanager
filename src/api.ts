@@ -1,10 +1,15 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { postAccount } from "./account-client";
 import { readConfig } from "./config";
 import { clearDemo, loadDemo, saveDemo, seedBundle } from "./demo";
+import { emptyHomeSummary, homeSummary } from "../supabase/functions/_shared/mcp/tracks-logic";
+import { loadDemoTracks, resetDemoTracks, saveDemoTracks } from "./tracks/demo";
+import { loadHomeSummary } from "./tracks/home";
+import { insertHabit, insertProject } from "./tracks/remote";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { isCategory } from "./labels";
 import { emit, state } from "./state";
-import { normalizeTime } from "./time";
+import { normalizeTime, todayTokyo } from "./time";
 import type {
   BlockStatus,
   Bundle,
@@ -12,6 +17,8 @@ import type {
   ChangeRequest,
   Result,
   ScheduleBlock,
+  McpScope,
+  McpToken,
   Settings,
   Todo,
   TodoRank,
@@ -91,13 +98,15 @@ function humanError(err: unknown): string {
 
 function authError(raw: string): string {
   if (/invalid login/i.test(raw)) return "メールアドレスまたはパスワードが違います";
-  if (/email not confirmed/i.test(raw)) {
-    return "メールが未確認です。Supabaseでユーザーを作るとき Auto Confirm をオンにしてください";
+  if (/email not confirmed/i.test(raw)) return "確認メールのリンクを開いてから、もう一度ログインしてください";
+  if (/already registered|already exists/i.test(raw)) return "そのメールは登録済みです。ログインしてください";
+  if (/password should be at least|at least 6/i.test(raw)) return "パスワードは6文字以上にしてください";
+  if (/signups not allowed/i.test(raw)) {
+    return "新規登録がまだ許可されていません。運営者が Supabase の Authentication でサインアップをオンにする必要があります";
   }
-  if (/user not found|signups not allowed|not authorized/i.test(raw)) {
-    return "そのメールのユーザーがありません。Supabaseの画面で一人だけ作ってください";
-  }
-  return "ログインできませんでした。URLとanon key、ユーザー作成を確認してください";
+  if (/rate limit/i.test(raw)) return "メールの送信が多すぎます。しばらく待ってからもう一度試してください";
+  if (/user not found/i.test(raw)) return "そのメールのユーザーがありません。新規登録するか、メールアドレスを確認してください";
+  return "ログインできませんでした。メールアドレスとパスワード、確認メールを確認してください";
 }
 
 function guard(): Result {
@@ -201,7 +210,7 @@ function asTravel(row: Record<string, unknown>): TravelTime {
 
 function asSettings(row: Record<string, unknown>): Settings {
   return {
-    display_name: String(row.display_name ?? "XOLDA"),
+    display_name: String(row.display_name ?? "あなた"),
     timezone: String(row.timezone ?? "Asia/Tokyo"),
     buffer_minutes_per_day: Number(row.buffer_minutes_per_day ?? 120),
     prep_minutes: Number(row.prep_minutes ?? 40),
@@ -243,8 +252,19 @@ async function loadLive(): Promise<Result> {
     const created = await ensureSettings();
     if (!created.ok) return created;
   }
+  await loadMcpTokens();
   state.connected = true;
+  await refreshHomeTracks();
   return { ok: true };
+}
+
+async function refreshHomeTracks(): Promise<void> {
+  try {
+    state.homeTracks = await loadHomeSummary(state.mode === "live" ? supabase : null, state.mode);
+  } catch (err) {
+    console.error(err);
+    state.homeTracks = emptyHomeSummary();
+  }
 }
 
 async function ensureSettings(): Promise<Result> {
@@ -255,6 +275,7 @@ async function ensureSettings(): Promise<Result> {
   const row = {
     owner_id: userData.user.id,
     ...DEFAULT_SETTINGS,
+    display_name: "あなた",
     created_by: "app",
   };
   const { data, error } = await sb.from("settings").upsert(row).select("*").single();
@@ -323,6 +344,7 @@ async function bootInner(): Promise<void> {
     applyBundle(loadDemo());
     state.mode = "demo";
     state.connected = true;
+    await refreshHomeTracks();
     state.booting = false;
     state.pendingAutoScroll = true;
     emit();
@@ -349,6 +371,10 @@ async function bootInner(): Promise<void> {
       state.requests = [];
       state.travels = [];
       state.settings = null;
+      state.mcpTokens = [];
+      state.mcpFreshToken = null;
+      state.mcpNotice = null;
+      state.homeTracks = emptyHomeSummary();
       emit();
       return;
     }
@@ -385,6 +411,31 @@ export async function signInPassword(email: string, password: string): Promise<R
   return { ok: true };
 }
 
+export async function signUpPassword(email: string, password: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  if (password.length < 6) return { ok: false, error: "パスワードは6文字以上にしてください" };
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo: redirectTo() },
+  });
+  if (error) return { ok: false, error: authError(error.message) };
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return { ok: false, error: "そのメールは登録済みです。ログインしてください" };
+  }
+  if (!data.session) {
+    state.email = null;
+    state.authNotice = "確認メールを送りました。届いたリンクを開いてから、ログインしてください。";
+    return { ok: true };
+  }
+  state.email = data.session.user.email ?? email;
+  state.authNotice = null;
+  const loaded = await loadLive();
+  if (!loaded.ok) return loaded;
+  subscribeRealtime();
+  return { ok: true };
+}
+
 export async function signInMagic(email: string): Promise<Result> {
   if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
   const { error } = await supabase.auth.signInWithOtp({
@@ -395,16 +446,32 @@ export async function signInMagic(email: string): Promise<Result> {
   return { ok: true };
 }
 
+export async function undoLastAiChange(): Promise<Result & { summary?: string }> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  const cfg = readConfig();
+  const result = await postAccount(supabase, cfg.url, cfg.anonKey, { action: "undo" });
+  if (!result.ok) return result;
+  const summary = typeof result.data.summary === "string" ? result.data.summary : "直前の変更を戻しました";
+  await loadLive();
+  return { ok: true, summary };
+}
+
 export async function signOut(): Promise<void> {
   await supabase?.auth.signOut();
   state.email = null;
   state.authNotice = null;
+  state.mcpTokens = [];
+  state.mcpFreshToken = null;
+  state.mcpNotice = null;
+  state.homeTracks = emptyHomeSummary();
 }
 
 export function resetDemoData(): void {
   clearDemo();
   applyBundle(seedBundle());
   saveDemo(bundleFromState());
+  const fresh = resetDemoTracks();
+  state.homeTracks = homeSummary(fresh.projects, fresh.milestones, fresh.habits, fresh.logs, todayTokyo());
 }
 
 type BlockInput = {
@@ -607,6 +674,87 @@ export async function saveWish(id: string | null, input: WishInput): Promise<Res
   return { ok: true };
 }
 
+export async function convertWish(id: string, kind: "habit" | "project"): Promise<Result> {
+  const wish = state.wishes.find((row) => row.id === id && !row.done);
+  if (!wish) return { ok: false, error: "そのやりたいことは見つかりません" };
+  const title = wish.title.trim().slice(0, 120);
+  const notes = wish.notes ? wish.notes.slice(0, 4000) : null;
+  const goal = (wish.notes ?? "").slice(0, 2000);
+  const at = nowIso();
+  if (state.mode === "demo") {
+    const bundle = loadDemoTracks();
+    if (kind === "habit") {
+      bundle.habits.unshift({
+        id: crypto.randomUUID(),
+        title,
+        preset: "custom",
+        weekdays: [0, 1, 2, 3, 4, 5, 6],
+        project_id: null,
+        tags: [],
+        view_id: null,
+        notes,
+        status: "active",
+        source: "app",
+        created_by: "app",
+        created_at: at,
+        updated_at: at,
+      });
+    } else {
+      bundle.projects.unshift({
+        id: crypto.randomUUID(),
+        title,
+        goal,
+        start_date: null,
+        end_date: null,
+        status: "active",
+        target_metric: null,
+        target_unit: null,
+        target_value: null,
+        tags: [],
+        view_id: null,
+        notes: null,
+        source: "app",
+        created_by: "app",
+        created_at: at,
+        updated_at: at,
+      });
+    }
+    saveDemoTracks(bundle);
+  } else {
+    if (!supabase) return { ok: false, error: "先にログインしてください" };
+    const saved =
+      kind === "habit"
+        ? await insertHabit(supabase, {
+            title,
+            preset: "custom",
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            project_id: null,
+            tags: [],
+            view_id: null,
+            notes,
+            status: "active",
+          })
+        : await insertProject(supabase, {
+            title,
+            goal,
+            start_date: null,
+            end_date: null,
+            status: "active",
+            target_metric: null,
+            target_unit: null,
+            target_value: null,
+            tags: [],
+            view_id: null,
+            notes: null,
+          });
+    if (!saved.ok) return { ok: false, error: saved.error };
+  }
+  const done = await setWishDone(id, true);
+  if (!done.ok) return done;
+  await refreshHomeTracks();
+  return { ok: true };
+}
+
 export async function setWishDone(id: string, done: boolean): Promise<Result> {
   const gated = guard();
   if (!gated.ok) return gated;
@@ -800,5 +948,124 @@ export async function saveSettings(input: Omit<Settings, "created_at" | "updated
     .single();
   if (error) return { ok: false, error: humanError(error) };
   state.settings = asSettings(data as Record<string, unknown>);
+  return { ok: true };
+}
+
+const MCP_TOKEN_COLUMNS = "id, label, token_prefix, scope, issued_via, revoked_at, last_used_at, created_at";
+
+function mcpTokenError(err: unknown): string {
+  const raw = err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "";
+  console.error(err);
+  if (/schema cache|does not exist|mcp_access_tokens|PGRST|Could not find/i.test(raw)) {
+    return "AI接続の表がまだありません。supabase/mcp_tokens.sql を一度実行してください";
+  }
+  if (/mcp_access_tokens_label/i.test(raw)) return "名前は1〜80文字にしてください";
+  if (/JWT|session/i.test(raw)) return "ログインの期限が切れました。もう一度ログインしてください";
+  return "トークンを保存できませんでした。少し待ってからもう一度試してください";
+}
+
+function asMcpToken(row: Record<string, unknown>): McpToken {
+  return {
+    id: String(row.id),
+    label: String(row.label ?? ""),
+    token_prefix: String(row.token_prefix ?? ""),
+    scope: row.scope === "write" ? "write" : "read",
+    issued_via: row.issued_via === "oauth" ? "oauth" : "app",
+    revoked_at: row.revoked_at == null ? null : String(row.revoked_at),
+    last_used_at: row.last_used_at == null ? null : String(row.last_used_at),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(buf)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const byte of bytes) bin += String.fromCharCode(byte);
+  return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+function newAccessToken(): string {
+  for (;;) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const token = `lm_${base64Url(bytes)}`;
+    if (!token.startsWith("lmrt_") && !token.startsWith("lmoc_") && !token.startsWith("lmc_")) return token;
+  }
+}
+
+async function loadMcpTokens(): Promise<void> {
+  try {
+    const { data, error } = await client()
+      .from("mcp_access_tokens")
+      .select(MCP_TOKEN_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(40);
+    if (error) {
+      state.mcpNotice = mcpTokenError(error);
+      state.mcpTokens = [];
+      return;
+    }
+    state.mcpNotice = null;
+    state.mcpTokens = ((data ?? []) as Record<string, unknown>[]).map(asMcpToken);
+  } catch (err) {
+    state.mcpNotice = mcpTokenError(err);
+    state.mcpTokens = [];
+  }
+}
+
+export async function createMcpToken(label: string, scope: McpScope): Promise<Result> {
+  const gated = guard();
+  if (!gated.ok) return gated;
+  if (state.mode !== "live") return { ok: false, error: "デモモードではトークンを作れません。ログインしてください" };
+  const name = label.trim();
+  if (name.length < 1 || name.length > 80) return { ok: false, error: "名前は1〜80文字にしてください" };
+  if (scope !== "read" && scope !== "write") return { ok: false, error: "権限を選び直してください" };
+  const active = state.mcpTokens.filter((token) => !token.revoked_at).length;
+  if (active >= 20) return { ok: false, error: "トークンは20個までです。古いものを取り消してください" };
+  const { data: userData, error: userError } = await client().auth.getUser();
+  if (userError || !userData.user) return { ok: false, error: "ログイン情報を確認できません" };
+  const token = newAccessToken();
+  const { data, error } = await client()
+    .from("mcp_access_tokens")
+    .insert({
+      owner_id: userData.user.id,
+      label: name,
+      token_prefix: token.slice(0, 12),
+      token_hash: await sha256Hex(token),
+      scope,
+    })
+    .select(MCP_TOKEN_COLUMNS)
+    .single();
+  if (error) return { ok: false, error: mcpTokenError(error) };
+  const saved = asMcpToken(data as Record<string, unknown>);
+  state.mcpTokens = [saved, ...state.mcpTokens.filter((item) => item.id !== saved.id)];
+  state.mcpFreshToken = token;
+  state.mcpNotice = null;
+  return { ok: true };
+}
+
+export function dismissMcpToken(): void {
+  state.mcpFreshToken = null;
+}
+
+export async function revokeMcpToken(id: string): Promise<Result> {
+  const gated = guard();
+  if (!gated.ok) return gated;
+  if (state.mode !== "live") return { ok: false, error: "デモモードでは取り消せません" };
+  const { data, error } = await client()
+    .from("mcp_access_tokens")
+    .update({ revoked_at: nowIso() })
+    .eq("id", id)
+    .is("revoked_at", null)
+    .select(MCP_TOKEN_COLUMNS)
+    .maybeSingle();
+  if (error) return { ok: false, error: mcpTokenError(error) };
+  if (!data) return { ok: false, error: "そのトークンはすでに取り消されています" };
+  const saved = asMcpToken(data as Record<string, unknown>);
+  state.mcpTokens = state.mcpTokens.map((token) => (token.id === saved.id ? saved : token));
   return { ok: true };
 }

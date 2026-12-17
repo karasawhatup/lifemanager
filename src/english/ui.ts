@@ -6,9 +6,12 @@ import {
   saveExpression,
   saveQuestion,
   saveResource,
+  clearGeminiKey,
+  saveGeminiKey,
   signInMagic,
   signInPassword,
   signOut,
+  signUpPassword,
   submitAssignment,
 } from "./api";
 import { diffText } from "./diff";
@@ -134,6 +137,7 @@ function dialogKey(dialog: Dialog): string {
   if (!dialog) return "";
   if (dialog.kind === "confirm-delete") return `confirm:${dialog.target}:${dialog.id}`;
   if (dialog.kind === "add-menu") return "add-menu";
+  if (dialog.kind === "gemini") return "gemini";
   if (dialog.kind === "answer") return `answer:${dialog.id}`;
   return `${dialog.kind}:${dialog.id ?? "new"}`;
 }
@@ -244,6 +248,7 @@ function menu(): string {
   const items: string[] = [];
   if (state.mode === "live") {
     items.push(`<button type="button" role="menuitem" data-action="reload">読み直す</button>`);
+    if (state.email) items.push(`<button type="button" role="menuitem" data-action="gemini-key">Gemini のキー</button>`);
     items.push(`<button type="button" role="menuitem" data-action="sign-out">ログアウト</button>`);
   } else {
     items.push(`<button type="button" role="menuitem" data-action="reset-demo">サンプルに戻す</button>`);
@@ -668,6 +673,7 @@ function empty(message: string, action: string, name: string): string {
 }
 
 function loginPage(): string {
+  const signup = state.authMode === "signup";
   const offline =
     navigator.onLine === false
       ? `<p class="banner">オフラインです。ログインにはネットが必要です。つながったら、もう一度開いてください。</p>`
@@ -677,15 +683,20 @@ function loginPage(): string {
     ${offline}
     <div class="login-card">
       <h1>英語学習</h1>
-      <p class="supporting">LIFEMANAGER と同じメールアドレスとパスワードです。一度入れば、予定の画面と共通です。</p>
+      <p class="supporting">${signup ? "メールアドレスで登録します。予定の画面と同じアカウントです。" : "LIFEMANAGER と同じメールアドレスとパスワードです。はじめての人は新規登録です。"}</p>
       ${state.authNotice ? `<p class="banner">${esc(state.authNotice)}</p>` : ""}
       ${navigator.onLine !== false && state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}
+      <div class="chips" role="toolbar">
+        <button type="button" class="chip${signup ? "" : " on"}" data-action="auth-mode" data-mode="login" aria-pressed="${signup ? "false" : "true"}">ログイン</button>
+        <button type="button" class="chip${signup ? " on" : ""}" data-action="auth-mode" data-mode="signup" aria-pressed="${signup ? "true" : "false"}">新規登録</button>
+      </div>
       <form data-form="login">
         <label class="text-field"><input id="auth-email" type="email" name="email" autocomplete="username" required placeholder=" " value="${esc(state.authEmail)}" /><span>メールアドレス</span></label>
-        <label class="text-field"><input id="auth-password" type="password" name="password" autocomplete="current-password" required placeholder=" " /><span>パスワード</span></label>
-        <button class="btn filled block" type="submit">ログイン</button>
+        <label class="text-field"><input id="auth-password" type="password" name="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="6" required placeholder=" " /><span>パスワード</span></label>
+        <button class="btn filled block" type="submit">${signup ? "登録する" : "ログイン"}</button>
       </form>
-      <button type="button" class="btn text block" data-action="magic">メールのリンクでログイン</button>
+      ${signup ? "" : '<button type="button" class="btn text block" data-action="magic">メールのリンクでログイン</button>'}
+      <p class="supporting">${signup ? "登録すると、" : ""}<a href="../terms.html">利用規約</a>と<a href="../privacy.html">プライバシーポリシー</a>${signup ? "に同意したことになります。" : ""}</p>
     </div>
     ${installCard()}
   </div>`;
@@ -733,7 +744,26 @@ function dialogInner(dialog: Exclude<Dialog, null>): string {
   if (dialog.kind === "resource") return resourceForm(dialog.id);
   if (dialog.kind === "question") return questionForm(dialog.id);
   if (dialog.kind === "essay") return essayForm(dialog.id);
+  if (dialog.kind === "gemini") return geminiForm();
   return answerForm(dialog.id);
+}
+
+function geminiForm(): string {
+  const saved = state.geminiHasKey ? "保存済みです。キーの文字は、ここには出しません。" : "まだ保存していません。";
+  const who = state.accountIsOwner
+    ? "このアカウントは運営者です。キーが無いあいだは、共有の Gemini キーを一日の上限まで使います。"
+    : "会話には、自分の Gemini キーが必要です。Google AI Studio の無料枠で作れます。";
+  return `<form class="dialog" data-form="gemini" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <h2 id="dlg-title">Gemini のキー</h2>
+    <p class="supporting">${who} ${saved} 保存したキーは、あなたの会話だけに使い、画面には二度と出しません。</p>
+    <label class="text-field"><input id="gemini-key" type="password" name="gemini-key" autocomplete="off" placeholder=" " /><span>API キー</span></label>
+    <p class="supporting"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio で無料のキーを作る</a></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn text" data-action="close">閉じる</button>
+      ${state.geminiHasKey ? '<button type="button" class="btn text error" data-action="clear-gemini">キーを消す</button>' : ""}
+      <button class="btn filled" type="submit">保存する</button>
+    </div>
+  </form>`;
 }
 
 function expressionForm(id: string | null): string {
@@ -981,6 +1011,27 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     showToast("サンプルに戻しました");
     return;
   }
+  if (action === "auth-mode") {
+    state.authMode = el.dataset.mode === "signup" ? "signup" : "login";
+    state.authNotice = null;
+    emit();
+    return;
+  }
+  if (action === "gemini-key") {
+    state.menuOpen = false;
+    state.dialog = { kind: "gemini" };
+    emit();
+    return;
+  }
+  if (action === "clear-gemini") {
+    setBusy(true);
+    const result = await clearGeminiKey();
+    setBusy(false);
+    if (!result.ok) return showToast(result.error);
+    emit();
+    showToast("キーを消しました");
+    return;
+  }
   if (action === "magic") {
     const email = value("auth-email").trim();
     state.authEmail = email;
@@ -1045,16 +1096,34 @@ async function onSubmit(form: string): Promise<void> {
     const password = value("auth-password");
     state.authEmail = email;
     if (!email || !password) return showToast("メールアドレスとパスワードを入れてください");
+    if (state.authMode === "signup" && password.length < 6) return showToast("パスワードは6文字以上にしてください");
     setBusy(true);
-    const result = await signInPassword(email, password);
+    const result = state.authMode === "signup" ? await signUpPassword(email, password) : await signInPassword(email, password);
     setBusy(false);
     if (!result.ok) {
       state.authNotice = result.error;
       emit();
       return;
     }
+    if (!state.email) {
+      emit();
+      return;
+    }
     emit();
-    showToast("ログインしました");
+    showToast(state.authMode === "signup" ? "登録しました" : "ログインしました");
+    return;
+  }
+  if (form === "gemini") {
+    const key = value("gemini-key").trim();
+    if (!key) return showToast("キーを入力してください");
+    setBusy(true);
+    const result = await saveGeminiKey(key);
+    setBusy(false);
+    if (!result.ok) return showToast(result.error);
+    const field = document.getElementById("gemini-key");
+    if (field instanceof HTMLInputElement) field.value = "";
+    emit();
+    showToast("保存しました。キーはもう表示しません");
     return;
   }
   if (form === "expression") {

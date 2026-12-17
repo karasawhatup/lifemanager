@@ -1,0 +1,21 @@
+import "@fontsource/roboto/400.css";
+import "@fontsource/roboto/500.css";
+import "../tracks/styles.css";
+import { bootTracks, reloadTracks, subscribeTracks, tracks } from "../tracks/session";
+import { bindHabits, renderHabits, syncHabitHash } from "./ui";
+
+syncHabitHash();
+subscribeTracks(renderHabits);
+bindHabits();
+renderHabits();
+void bootTracks();
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && tracks.mode === "live") void reloadTracks();
+});
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("../sw.js").catch(() => undefined);
+  });
+}
