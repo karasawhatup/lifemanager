@@ -2,7 +2,7 @@
   "id": "./",
   "name": "LIFEMANAGER",
   "short_name": "LIFEMANAGER",
-  "description": "10分単位の予定と起床・就寝の記録",
+  "description": "予定、長期プロジェクト、習慣、ENGLISHMANAGER",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",

@@ -1,6 +1,6 @@
 export type AppConfig = { url: string; anonKey: string; live: boolean };
 
-/** config.js の URL と anon key。空ならデモモード。英語学習画面と同じ判定にする。 */
+/** config.js の URL と anon key。空ならデモモード。ENGLISHMANAGER と同じ判定にする。 */
 export function readConfig(): AppConfig {
   const fromWindow = window.LIFEMANAGER_CONFIG;
   const url = (fromWindow?.supabaseUrl || import.meta.env.VITE_SUPABASE_URL || "").trim();

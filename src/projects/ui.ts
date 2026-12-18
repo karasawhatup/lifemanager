@@ -77,10 +77,10 @@ export function renderProjects(): void {
 }
 
 function page(): string {
-  if (tracks.mode === "live" && !tracks.email) return loginView("長期プロジェクト");
+  if (tracks.mode === "live" && !tracks.email) return loginView("長期プロジェクト", "projects");
   const project = tracks.projects.find((row) => row.id === view.projectId) ?? null;
   const body = project ? detail(project) : list();
-  return `${shell(project ? project.title : "長期プロジェクト", body, { detail: Boolean(project), fabLabel: project ? null : "プロジェクトを追加" })}${dialog()}${snack(view.toast)}`;
+  return `${shell(project ? project.title : "長期プロジェクト", body, { app: "projects", detail: Boolean(project), fabLabel: project ? null : "プロジェクトを追加" })}${dialog()}${snack(view.toast)}`;
 }
 
 function list(): string {

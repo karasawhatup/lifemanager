@@ -1,8 +1,8 @@
-/* LIFEMANAGER app shell. Bump CACHE when the offline behavior should reset.
-   Only lifemanager-* caches are deleted here. 英語学習の english-study-* は触らない。
-   /english/ は英語学習のサービスワーカーが担当する。
-   /projects/ と /habits/ はこのワーカーが担当する（各画面は ../sw.js を登録する）。 */
-const CACHE = "lifemanager-v4";
+/* LIFEMANAGER app shell. One worker for /, /projects/, /habits/, and /english/.
+   Bump CACHE when the offline shell should reset.
+   english-study-* belonged to the old /english/-only worker. Delete those caches
+   so a returning browser does not keep a separate app shell. */
+const CACHE = "lifemanager-v5";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -18,10 +18,10 @@ self.addEventListener("install", (event) => {
           "./icons/apple-touch-icon.png",
           "./projects/",
           "./projects/index.html",
-          "./projects/manifest.webmanifest",
           "./habits/",
           "./habits/index.html",
-          "./habits/manifest.webmanifest",
+          "./english/",
+          "./english/index.html",
         ]),
       )
       .then(() => self.skipWaiting())
@@ -36,7 +36,10 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith("lifemanager-") && key !== CACHE)
+            .filter(
+              (key) =>
+                (key.startsWith("lifemanager-") && key !== CACHE) || key.startsWith("english-study-"),
+            )
             .map((key) => caches.delete(key)),
         ),
       )
@@ -76,7 +79,9 @@ async function navigationFallback(cache, pathname) {
   if (shell === "habits") {
     return (await cache.match("./habits/index.html")) || (await cache.match("./habits/"));
   }
-  if (shell === "english") return null;
+  if (shell === "english") {
+    return (await cache.match("./english/index.html")) || (await cache.match("./english/"));
+  }
   return (await cache.match("./index.html")) || (await cache.match("./"));
 }
 
@@ -94,7 +99,6 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (shellOf(url.pathname) === "english") return;
 
   const isNavigation = request.mode === "navigate";
   const isConfig = url.pathname.endsWith("/config.js");

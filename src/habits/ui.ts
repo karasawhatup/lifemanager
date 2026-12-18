@@ -72,10 +72,10 @@ export function renderHabits(): void {
 }
 
 function page(): string {
-  if (tracks.mode === "live" && !tracks.email) return loginView("習慣");
+  if (tracks.mode === "live" && !tracks.email) return loginView("習慣", "habits");
   const habit = tracks.habits.find((row) => row.id === view.habitId) ?? null;
   const body = habit ? detail(habit) : list();
-  return `${shell(habit ? habit.title : "習慣", body, { detail: Boolean(habit), fabLabel: habit ? null : "習慣を追加" })}${dialog()}${snack(view.toast)}`;
+  return `${shell(habit ? habit.title : "習慣", body, { app: "habits", detail: Boolean(habit), fabLabel: habit ? null : "習慣を追加" })}${dialog()}${snack(view.toast)}`;
 }
 
 function list(): string {

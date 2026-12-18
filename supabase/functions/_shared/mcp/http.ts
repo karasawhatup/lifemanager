@@ -121,7 +121,7 @@ function helpPage(resource: string): string {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>LIFEMANAGER MCP</title>
 <style>body{margin:0;background:#07080a;color:#f4f5f7;font:16px/1.5 sans-serif}main{max-width:460px;margin:0 auto;padding:28px 16px}code{word-break:break-all}</style></head>
 <body><main><h1>LIFEMANAGER MCP</h1>
-<p>これは予定と英語学習を読み書きする MCP サーバーです。トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。</p>
+<p>これは予定と ENGLISHMANAGER を読み書きする MCP サーバーです。トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。</p>
 <p>接続先<br><code>${resource}</code></p>
 <p>手順はリポジトリの docs/mcp.md です。</p></main></body></html>`;
 }

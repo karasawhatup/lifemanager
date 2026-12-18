@@ -7,7 +7,7 @@ import { ToolError, humanDbError, type Json } from "./validate.ts";
 export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const INSTRUCTIONS = [
-  "LIFEMANAGER と英語学習の記録です。トークンを作った人の行だけを読み書きします。日付と時刻は Asia/Tokyo です。",
+  "LIFEMANAGER と ENGLISHMANAGER の記録です。トークンを作った人の行だけを読み書きします。日付と時刻は Asia/Tokyo です。",
   "削除ツールは confirm が true のときだけ消します。",
   "undo_last_change は、直前の書き込みを1件戻します。読むだけのトークンでは使えません。",
   "長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。list_life_entries で期間を横断して読めます。",

@@ -97,7 +97,7 @@ function humanError(err: unknown): string {
     if (/eng_speaking_sessions|eng_pronunciation_attempts/i.test(raw)) {
       return "会話と発音の表がまだありません。SupabaseのSQL Editorで english_speaking_schema.sql を一度実行してください";
     }
-    return "英語学習の表がまだありません。SupabaseのSQL Editorで english_schema.sql を一度実行してください";
+    return "ENGLISHMANAGER の表がまだありません。SupabaseのSQL Editorで english_schema.sql を一度実行してください";
   }
   return "保存できませんでした。少し待ってからもう一度試してください";
 }

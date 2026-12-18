@@ -56,7 +56,7 @@ export function seedBundle(now = new Date()): Bundle {
     block(yesterday, "09:00", "10:30", "授業", "class", "done"),
     block(yesterday, "10:40", "12:10", "授業", "class", "done"),
     block(yesterday, "12:20", "13:00", "昼食", "meal", "done"),
-    block(yesterday, "13:10", "14:10", "英語学習", "english", "skipped", "余裕がなかった"),
+    block(yesterday, "13:10", "14:10", "英語", "english", "skipped", "余裕がなかった"),
     block(yesterday, "18:30", "19:10", "夕食", "meal", "done"),
     block(yesterday, "22:00", "22:30", "風呂", "bath", "done"),
 
@@ -65,7 +65,7 @@ export function seedBundle(now = new Date()): Bundle {
     block(today, "09:00", "10:30", "授業", "class", "planned", "1限"),
     block(today, "10:40", "12:10", "授業", "class", "planned", "2限"),
     block(today, "12:20", "13:00", "昼食", "meal"),
-    block(today, "13:10", "14:10", "英語学習", "english", "planned", "毎日の1時間"),
+    block(today, "13:10", "14:10", "英語", "english", "planned", "毎日の1時間"),
     block(today, "14:20", "14:50", "早稲田 → サークル", "travel"),
     block(today, "14:50", "16:50", "サークル", "club"),
     block(today, "16:50", "17:20", "サークル → 家", "travel"),
@@ -76,7 +76,7 @@ export function seedBundle(now = new Date()): Bundle {
     block(today, "21:30", "22:00", "風呂", "bath", "planned", "乾かしと肌ケアを含む"),
     block(today, "22:10", "23:10", "余白", "buffer"),
 
-    block(tomorrow, "09:00", "10:00", "英語学習", "english", "planned", "午前は授業を入れない"),
+    block(tomorrow, "09:00", "10:00", "英語", "english", "planned", "午前は授業を入れない"),
     block(tomorrow, "10:10", "12:00", "余白", "buffer"),
     block(tomorrow, "12:10", "12:50", "昼食", "meal"),
     block(tomorrow, "13:10", "14:40", "授業", "class"),
