@@ -8,10 +8,13 @@ import {
   deleteTodo,
   deleteTravel,
   convertWish,
+  deleteBotReadItem,
   logMark,
   reloadSilent,
   resetDemoData,
+  restoreBuiltinBotReadItems,
   revokeMcpToken,
+  saveBotReadItem,
   saveSettings,
   saveTodo,
   saveTravel,
@@ -24,6 +27,7 @@ import {
   undoLastAiChange,
   updateBlock,
 } from "./api";
+import { builtinSpec, formatBotReadItem, sortBotReadItems } from "./bot-read";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { CATEGORIES, RANKS, categoryLabel, isCategory, statusLabel, wishCategoryLabel } from "./labels";
 import { readConfig } from "./config";
@@ -569,8 +573,8 @@ function travelPage(): string {
 function settingsPage(): string {
   return page(
     "設定",
-    "ログイン、ボットの数字、AI接続",
-    `${accountCard()}${wishArchive()}${mcpCard()}${state.settings ? settingsForm(state.settings) : ""}${installCard()}`,
+    "ログイン、ボットが読む内容、AI接続",
+    `${accountCard()}${wishArchive()}${mcpCard()}${state.settings ? settingsForm(state.settings) : ""}${botReadSection()}${installCard()}`,
   );
 }
 
@@ -677,6 +681,7 @@ function mcpCard(): string {
 }
 
 function settingsForm(settings: Settings): string {
+  const fallback = Boolean(state.botReadNotice);
   const fields: { id: string; label: string; value: number; min: number; max: number; step: number }[] = [
     { id: "set-buffer", label: "1日の余白（分）", value: settings.buffer_minutes_per_day, min: 0, max: 1440, step: 10 },
     { id: "set-prep", label: "登校前の準備（分）", value: settings.prep_minutes, min: 0, max: 600, step: 10 },
@@ -687,18 +692,68 @@ function settingsForm(settings: Settings): string {
     { id: "set-hours", label: "起床から予定を組む時間", value: settings.day_length_hours, min: 8, max: 24, step: 1 },
   ];
   return `<form data-form="settings">
-    <p class="kicker">BOT</p>
-    <p class="card-meta">ここにある数字は、ボットが朝の予定を組むときに読みます。移動と準備を除いて、余白をこの分数以上とります。</p>
+    <p class="kicker">${fallback ? "BOT" : "表示"}</p>
+    <p class="card-meta">${
+      fallback
+        ? "ここにある数字は、ボットが朝の予定を組むときに読みます。移動と準備を除いて、余白をこの分数以上とります。"
+        : "画面に出す名前です。ボットが読む項目は、この下で設定します。"
+    }</p>
+    ${state.botReadNotice ? `<p class="warn">${esc(state.botReadNotice)}</p>` : ""}
     <label class="field"><span>表示名</span><input id="set-name" value="${esc(settings.display_name)}" maxlength="40" required /></label>
     <div class="field"><span>タイムゾーン</span><div class="readonly">Asia/Tokyo</div></div>
-    ${fields
-      .map(
-        (field) =>
-          `<label class="field"><span>${field.label}</span><input id="${field.id}" type="number" inputmode="numeric" min="${field.min}" max="${field.max}" step="${field.step}" value="${field.value}" required /></label>`,
-      )
-      .join("")}
+    ${
+      fallback
+        ? `${fields
+            .map(
+              (field) =>
+                `<label class="field"><span>${field.label}</span><input id="${field.id}" type="number" inputmode="numeric" min="${field.min}" max="${field.max}" step="${field.step}" value="${field.value}" required /></label>`,
+            )
+            .join("")}`
+        : ""
+    }
     <button class="btn primary" type="submit">保存する</button>
   </form>`;
+}
+
+function botReadSection(): string {
+  if (!state.settings || state.botReadNotice) return "";
+  const editing = state.botReadItems.find((item) => item.id === state.editingBotRead);
+  const spec = builtinSpec(editing?.builtin_key);
+  const cards = sortBotReadItems(state.botReadItems)
+    .map((item) => {
+      const danger = `botread:${item.id}`;
+      return `<article class="card travel-card">
+        <div><div class="card-title">${esc(item.title)}</div><div class="card-meta">${esc(formatBotReadItem(item))}</div></div>
+        <div class="card-actions">
+          <button type="button" class="text-btn" data-action="edit-bot-read" data-id="${esc(item.id)}">編集</button>
+          <button type="button" class="text-btn danger" data-action="delete-bot-read" data-id="${esc(item.id)}" data-danger="${danger}">${state.pendingDelete === danger ? "本当に消す" : "削除"}</button>
+        </div>
+      </article>`;
+    })
+    .join("");
+  const missingBuiltin = ["buffer_minutes_per_day", "prep_minutes", "english_minutes_per_day", "meal_minutes", "bath_minutes", "laundry_interval_days", "day_length_hours"].some(
+    (key) => !state.botReadItems.some((item) => item.builtin_key === key),
+  );
+  const valueField = spec
+    ? `<label class="field"><span>内容</span><input id="bot-read-value" type="number" inputmode="numeric" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${esc(editing?.value ?? "")}" required /></label>`
+    : `<label class="field"><span>内容</span><input id="bot-read-value" value="${esc(editing?.value ?? "")}" maxlength="500" required /></label>`;
+  return `<section class="bot-read">
+    <p class="kicker">BOTが読む内容</p>
+    <p class="card-meta">ボットと、つないだ AI が予定を組むときに読む項目です。最初の数字はそのまま残してあり、名前と内容を変えたり、項目を足したり消せます。</p>
+    <form data-form="bot-read">
+      <input type="hidden" id="bot-read-id" value="${esc(editing?.id ?? "")}" />
+      <label class="field"><span>名前</span><input id="bot-read-title" value="${esc(editing?.title ?? "")}" maxlength="80" placeholder="朝の支度" required /></label>
+      ${valueField}
+      <div class="row-2">
+        <label class="field"><span>単位</span><input id="bot-read-unit" value="${esc(editing?.unit ?? "")}" maxlength="20" placeholder="分" /></label>
+        <label class="field"><span>メモ</span><input id="bot-read-notes" value="${esc(editing?.notes ?? "")}" maxlength="2000" /></label>
+      </div>
+      <button class="btn primary" type="submit">${editing ? "更新する" : "追加する"}</button>
+      ${editing ? '<button type="button" class="btn ghost" data-action="cancel-bot-read">キャンセル</button>' : ""}
+    </form>
+    ${missingBuiltin ? '<button type="button" class="btn ghost" data-action="restore-bot-read">最初の数字の項目を戻す</button>' : ""}
+    ${cards || '<p class="empty">まだ項目がありません。</p>'}
+  </section>`;
 }
 
 function installCard(): string {
@@ -735,6 +790,7 @@ async function onSubmit(kind: string): Promise<void> {
   if (kind === "todo") return saveTodoForm();
   if (kind === "travel") return saveTravelForm();
   if (kind === "settings") return saveSettingsForm();
+  if (kind === "bot-read") return saveBotReadForm();
   if (kind === "login") return loginForm();
   if (kind === "mcp-token") return saveMcpTokenForm();
 }
@@ -824,20 +880,47 @@ async function saveTravelForm(): Promise<void> {
 async function saveSettingsForm(): Promise<void> {
   const name = value("set-name").trim();
   if (!name || name.length > 40) return showToast("表示名は1〜40文字にしてください");
+  const current = state.settings;
+  if (!current) return showToast("設定がありません");
+  const fallback = Boolean(state.botReadNotice);
   const read = (id: string, min: number, max: number): number | null => {
     const n = Number(value(id));
     if (!Number.isInteger(n) || n < min || n > max) return null;
     return n;
   };
-  const buffer = read("set-buffer", 0, 1440);
-  const prep = read("set-prep", 0, 600);
-  const english = read("set-english", 0, 600);
-  const meal = read("set-meal", 0, 300);
-  const bath = read("set-bath", 0, 300);
-  const laundry = read("set-laundry", 1, 30);
-  const hours = read("set-hours", 8, 24);
-  if (buffer == null || prep == null || english == null || meal == null || bath == null || laundry == null || hours == null) {
-    return showToast("数字の範囲を確認してください");
+  let buffer = current.buffer_minutes_per_day;
+  let prep = current.prep_minutes;
+  let english = current.english_minutes_per_day;
+  let meal = current.meal_minutes;
+  let bath = current.bath_minutes;
+  let laundry = current.laundry_interval_days;
+  let hours = current.day_length_hours;
+  if (fallback) {
+    const nextBuffer = read("set-buffer", 0, 1440);
+    const nextPrep = read("set-prep", 0, 600);
+    const nextEnglish = read("set-english", 0, 600);
+    const nextMeal = read("set-meal", 0, 300);
+    const nextBath = read("set-bath", 0, 300);
+    const nextLaundry = read("set-laundry", 1, 30);
+    const nextHours = read("set-hours", 8, 24);
+    if (
+      nextBuffer == null ||
+      nextPrep == null ||
+      nextEnglish == null ||
+      nextMeal == null ||
+      nextBath == null ||
+      nextLaundry == null ||
+      nextHours == null
+    ) {
+      return showToast("数字の範囲を確認してください");
+    }
+    buffer = nextBuffer;
+    prep = nextPrep;
+    english = nextEnglish;
+    meal = nextMeal;
+    bath = nextBath;
+    laundry = nextLaundry;
+    hours = nextHours;
   }
   setBusy(true);
   const result = await saveSettings({
@@ -856,6 +939,26 @@ async function saveSettingsForm(): Promise<void> {
   if (!result.ok) return showToast(result.error);
   emit();
   showToast("保存しました");
+}
+
+async function saveBotReadForm(): Promise<void> {
+  const id = value("bot-read-id");
+  const title = value("bot-read-title").trim();
+  const itemValue = value("bot-read-value").trim();
+  const unit = value("bot-read-unit").trim();
+  const notes = value("bot-read-notes").trim();
+  setBusy(true);
+  const result = await saveBotReadItem(id || null, {
+    title,
+    value: itemValue,
+    unit: unit || null,
+    notes: notes || null,
+  });
+  setBusy(false);
+  if (!result.ok) return showToast(result.error);
+  state.editingBotRead = null;
+  emit();
+  showToast(id ? "更新しました" : "追加しました");
 }
 
 async function saveMcpTokenForm(): Promise<void> {
@@ -1110,17 +1213,41 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     if (hint && found) hint.textContent = found.hint;
     return;
   }
-  if (action === "edit-todo" || action === "edit-travel") {
+  if (action === "edit-todo" || action === "edit-travel" || action === "edit-bot-read") {
     state.editingTodo = action === "edit-todo" ? (el.dataset.id ?? null) : state.editingTodo;
     state.editingTravel = action === "edit-travel" ? (el.dataset.id ?? null) : state.editingTravel;
+    state.editingBotRead = action === "edit-bot-read" ? (el.dataset.id ?? null) : state.editingBotRead;
     emit();
     scrollFormToTop();
     return;
   }
-  if (action === "cancel-todo" || action === "cancel-travel") {
+  if (action === "cancel-todo" || action === "cancel-travel" || action === "cancel-bot-read") {
     if (action === "cancel-todo") state.editingTodo = null;
     if (action === "cancel-travel") state.editingTravel = null;
+    if (action === "cancel-bot-read") state.editingBotRead = null;
     emit();
+    return;
+  }
+  if (action === "restore-bot-read") {
+    setBusy(true);
+    const result = await restoreBuiltinBotReadItems();
+    setBusy(false);
+    if (!result.ok) return showToast(result.error);
+    emit();
+    showToast("最初の数字の項目を戻しました");
+    return;
+  }
+  if (action === "delete-bot-read") {
+    const id = el.dataset.id ?? "";
+    if (!armDelete(`botread:${id}`)) return;
+    setBusy(true);
+    const result = await deleteBotReadItem(id);
+    setBusy(false);
+    if (!result.ok) return showToast(result.error);
+    state.pendingDelete = null;
+    if (state.editingBotRead === id) state.editingBotRead = null;
+    emit();
+    showToast("削除しました");
     return;
   }
   if (action === "convert-wish") {
@@ -1163,6 +1290,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     state.sheet = null;
     state.editingTodo = null;
     state.editingTravel = null;
+    state.editingBotRead = null;
     state.pendingAutoScroll = true;
     setScreen("calendar");
     showToast("サンプルに戻しました");

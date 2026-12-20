@@ -596,12 +596,18 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_settings",
-    description: "ボットが予定を組むときに読む設定を見る。このツールでは変更できない。タイムゾーンは Asia/Tokyo。 / Read scheduling settings. This tool does not change them. Timezone is Asia/Tokyo.",
+    description: "ボットが予定を組むときに読む設定と、設定画面の項目を見る。このツールでは変更できない。タイムゾーンは Asia/Tokyo。 / Read scheduling settings and the bot-read items configured in the app. This tool does not change them. Timezone is Asia/Tokyo.",
     scope: "read",
     inputSchema: schema({}, []),
     async handle(_args, ctx) {
       const rows = await listOwned(ctx, "settings", [], [], 1);
-      return ok({ settings: rows[0] ?? null, timezone: "Asia/Tokyo" });
+      let botReadItems: Record<string, unknown>[] = [];
+      try {
+        botReadItems = await listOwned(ctx, "bot_read_items", [], [{ column: "sort_order", ascending: true }], 40);
+      } catch {
+        botReadItems = [];
+      }
+      return ok({ settings: rows[0] ?? null, bot_read_items: botReadItems, timezone: "Asia/Tokyo" });
     },
   },
   {
