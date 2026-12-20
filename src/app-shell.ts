@@ -1,4 +1,7 @@
-/** Visible name of the English screen. Database tables and MCP tool names stay as they are. */
+/** Product name of the one LIFEMANAGER app: tab titles, splash, and login. */
+export const APP_NAME = "LIFEMANAGER";
+
+/** Visible name of the English screen inside LIFEMANAGER. Database tables and MCP tool names stay as they are. */
 export const ENGLISH_APP_NAME = "ENGLISHMANAGER";
 
 /** Script URL suffix of the old /english/-only service worker. */
