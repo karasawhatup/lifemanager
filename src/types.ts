@@ -125,6 +125,20 @@ export type Settings = {
   updated_at: string;
 };
 
+export type BotReadItem = {
+  id: string;
+  title: string;
+  value: string;
+  unit: string | null;
+  notes: string | null;
+  builtin_key: string | null;
+  sort_order: number;
+  source: Source;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Bundle = {
   blocks: ScheduleBlock[];
   todos: Todo[];
@@ -133,6 +147,7 @@ export type Bundle = {
   requests: ChangeRequest[];
   travels: TravelTime[];
   settings: Settings;
+  botReadItems?: BotReadItem[];
 };
 
 export type Screen = "calendar" | "requests" | "todos" | "travel" | "settings";

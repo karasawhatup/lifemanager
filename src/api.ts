@@ -6,6 +6,17 @@ import { emptyHomeSummary, homeSummary } from "../supabase/functions/_shared/mcp
 import { loadDemoTracks, resetDemoTracks, saveDemoTracks } from "./tracks/demo";
 import { loadHomeSummary } from "./tracks/home";
 import { insertHabit, insertProject } from "./tracks/remote";
+import {
+  asBotReadItem,
+  isBuiltinKey,
+  missingBotReadTable,
+  nextSortOrder,
+  seedBotReadItems,
+  settingsPatchFromBuiltin,
+  validateBotReadInput,
+  BOT_READ_ITEM_LIMIT,
+  type BotReadInput,
+} from "./bot-read";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { isCategory } from "./labels";
 import { emit, state } from "./state";
@@ -37,6 +48,7 @@ const TABLES = [
   "change_requests",
   "travel_times",
   "settings",
+  "bot_read_items",
 ] as const;
 
 let supabase: SupabaseClient | null = null;
@@ -56,6 +68,7 @@ function bundleFromState(): Bundle {
     requests: state.requests,
     travels: state.travels,
     settings: state.settings,
+    botReadItems: state.botReadItems,
   };
 }
 
@@ -67,6 +80,8 @@ function applyBundle(bundle: Bundle): void {
   state.requests = bundle.requests;
   state.travels = bundle.travels;
   state.settings = bundle.settings;
+  state.botReadItems = bundle.botReadItems ?? (bundle.settings ? seedBotReadItems(bundle.settings) : []);
+  state.botReadNotice = null;
 }
 
 function persist(): void {
@@ -82,9 +97,13 @@ function humanError(err: unknown): string {
     err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "";
   console.error(err);
   if (/todos_minutes/i.test(raw)) return "所要時間は10分単位（10〜600）にしてください";
-  if (/settings_|buffer_minutes|prep_minutes|day_length|laundry_interval/i.test(raw)) {
+  if (/settings_|buffer_minutes|prep_minutes|day_length|laundry_interval|bot_read_items_builtin_value/i.test(raw)) {
     return "設定の数字が範囲外です";
   }
+  if (/bot_read_items_title/i.test(raw)) return "名前は1〜80文字にしてください";
+  if (/bot_read_items_value/i.test(raw)) return "内容は1〜500文字にしてください";
+  if (/bot_read_items_unit/i.test(raw)) return "単位は20文字までです";
+  if (/bot_read_items_notes/i.test(raw)) return "メモは2000文字までです";
   if (/ten_min|schedule_blocks_order/i.test(raw)) {
     return "時刻は10分単位で、終了は開始より後にしてください";
   }
@@ -227,7 +246,7 @@ function asSettings(row: Record<string, unknown>): Settings {
 
 async function loadLive(): Promise<Result> {
   const sb = client();
-  const [blocks, todos, wishes, logs, requests, travels, settings] = await Promise.all([
+  const [blocks, todos, wishes, logs, requests, travels, settings, botItems] = await Promise.all([
     sb.from("schedule_blocks").select("*").order("date").order("start_time").limit(5000),
     sb.from("todos").select("*").order("rank").limit(1000),
     sb.from("wishes").select("*").order("created_at", { ascending: false }).limit(1000),
@@ -235,6 +254,7 @@ async function loadLive(): Promise<Result> {
     sb.from("change_requests").select("*").order("created_at", { ascending: false }).limit(500),
     sb.from("travel_times").select("*").order("from_place").limit(500),
     sb.from("settings").select("*").maybeSingle(),
+    sb.from("bot_read_items").select("*").order("sort_order").limit(200),
   ]);
   const error = blocks.error || todos.error || wishes.error || logs.error || requests.error || travels.error || settings.error;
   if (error) return { ok: false, error: humanError(error) };
@@ -248,9 +268,12 @@ async function loadLive(): Promise<Result> {
 
   if (settings.data) {
     state.settings = asSettings(settings.data as Record<string, unknown>);
+    await loadBotReadItems(botItems);
   } else {
     const created = await ensureSettings();
     if (!created.ok) return created;
+    const again = await sb.from("bot_read_items").select("*").order("sort_order").limit(200);
+    await loadBotReadItems(again);
   }
   await loadMcpTokens();
   state.connected = true;
@@ -371,6 +394,9 @@ async function bootInner(): Promise<void> {
       state.requests = [];
       state.travels = [];
       state.settings = null;
+      state.botReadItems = [];
+      state.botReadNotice = null;
+      state.editingBotRead = null;
       state.mcpTokens = [];
       state.mcpFreshToken = null;
       state.mcpNotice = null;
@@ -460,6 +486,9 @@ export async function signOut(): Promise<void> {
   await supabase?.auth.signOut();
   state.email = null;
   state.authNotice = null;
+  state.botReadItems = [];
+  state.botReadNotice = null;
+  state.editingBotRead = null;
   state.mcpTokens = [];
   state.mcpFreshToken = null;
   state.mcpNotice = null;
@@ -935,6 +964,7 @@ export async function saveSettings(input: Omit<Settings, "created_at" | "updated
       created_at: state.settings?.created_at ?? at,
       updated_at: at,
     };
+    syncDemoBuiltinValues();
     persist();
     return { ok: true };
   }
@@ -948,6 +978,184 @@ export async function saveSettings(input: Omit<Settings, "created_at" | "updated
     .single();
   if (error) return { ok: false, error: humanError(error) };
   state.settings = asSettings(data as Record<string, unknown>);
+  syncDemoBuiltinValues();
+  return { ok: true };
+}
+
+function botReadError(err: unknown): string {
+  const raw = err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "";
+  if (missingBotReadTable(raw)) {
+    return "BOTが読む項目の表がまだありません。supabase/bot_read_items.sql を一度実行してください";
+  }
+  return humanError(err);
+}
+
+function syncDemoBuiltinValues(): void {
+  if (!state.settings) return;
+  const settings = state.settings;
+  state.botReadItems = state.botReadItems.map((item) => {
+    if (!isBuiltinKey(item.builtin_key)) return item;
+    return { ...item, value: String(settings[item.builtin_key]) };
+  });
+}
+
+async function loadBotReadItems(result: { data: unknown; error: { message: string } | null }): Promise<void> {
+  if (result.error) {
+    const raw = result.error.message ?? "";
+    state.botReadItems = state.settings ? seedBotReadItems(state.settings) : [];
+    state.botReadNotice = missingBotReadTable(raw)
+      ? "項目の追加と削除は、supabase/bot_read_items.sql を一度実行すると使えます。いまはこれまでの数字だけ変えられます。"
+      : botReadError(result.error);
+    return;
+  }
+  state.botReadItems = ((result.data ?? []) as Record<string, unknown>[]).map(asBotReadItem);
+  state.botReadNotice = null;
+}
+
+export async function restoreBuiltinBotReadItems(): Promise<Result> {
+  const gated = guard();
+  if (!gated.ok) return gated;
+  if (!state.settings) return { ok: false, error: "設定がありません" };
+  const missing = seedBotReadItems(state.settings).filter(
+    (item) => !state.botReadItems.some((row) => row.builtin_key === item.builtin_key),
+  );
+  if (missing.length === 0) return { ok: true };
+  if (state.botReadItems.length + missing.length > BOT_READ_ITEM_LIMIT) {
+    return { ok: false, error: `項目は${BOT_READ_ITEM_LIMIT}件までです` };
+  }
+  if (state.mode === "demo") {
+    state.botReadItems = [...state.botReadItems, ...missing];
+    persist();
+    return { ok: true };
+  }
+  const sb = client();
+  const { data: userData, error: userError } = await sb.auth.getUser();
+  if (userError || !userData.user) return { ok: false, error: "ログイン情報を確認できません" };
+  const { data, error } = await sb
+    .from("bot_read_items")
+    .insert(
+      missing.map((item) => ({
+        owner_id: userData.user.id,
+        title: item.title,
+        value: item.value,
+        unit: item.unit,
+        notes: item.notes,
+        builtin_key: item.builtin_key,
+        sort_order: item.sort_order,
+        source: "app",
+        created_by: "app",
+      })),
+    )
+    .select("*");
+  if (error) return { ok: false, error: botReadError(error) };
+  state.botReadItems = [...state.botReadItems, ...((data ?? []) as Record<string, unknown>[]).map(asBotReadItem)];
+  return { ok: true };
+}
+
+export async function saveBotReadItem(id: string | null, input: BotReadInput): Promise<Result> {
+  const gated = guard();
+  if (!gated.ok) return gated;
+  const current = id ? state.botReadItems.find((item) => item.id === id) : null;
+  if (id && !current) return { ok: false, error: "その項目は見つかりません" };
+  const builtinKey = current?.builtin_key ?? null;
+  const problem = validateBotReadInput(input, builtinKey);
+  if (problem) return { ok: false, error: problem };
+  if (!id && state.botReadItems.length >= BOT_READ_ITEM_LIMIT) {
+    return { ok: false, error: `項目は${BOT_READ_ITEM_LIMIT}件までです` };
+  }
+  const title = input.title.trim();
+  const value = input.value.trim();
+  const unit = input.unit?.trim() ? input.unit.trim() : null;
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+  if (state.mode === "demo") {
+    const at = nowIso();
+    if (current) {
+      Object.assign(current, { title, value, unit, notes, updated_at: at });
+    } else {
+      state.botReadItems.push({
+        id: crypto.randomUUID(),
+        title,
+        value,
+        unit,
+        notes,
+        builtin_key: null,
+        sort_order: nextSortOrder(state.botReadItems),
+        source: "app",
+        created_by: "app",
+        created_at: at,
+        updated_at: at,
+      });
+    }
+    if (isBuiltinKey(builtinKey) && state.settings) {
+      state.settings = { ...state.settings, ...settingsPatchFromBuiltin(builtinKey, value), updated_at: at };
+    }
+    persist();
+    return { ok: true };
+  }
+  if (state.botReadNotice && missingBotReadTable(state.botReadNotice)) {
+    return { ok: false, error: "BOTが読む項目の表がまだありません。supabase/bot_read_items.sql を一度実行してください" };
+  }
+  const sb = client();
+  if (current) {
+    const { data, error } = await sb
+      .from("bot_read_items")
+      .update({ title, value, unit, notes, source: "app", created_by: "app" })
+      .eq("id", current.id)
+      .select("*")
+      .single();
+    if (error) return { ok: false, error: botReadError(error) };
+    const saved = asBotReadItem(data as Record<string, unknown>);
+    state.botReadItems = state.botReadItems.map((item) => (item.id === saved.id ? saved : item));
+  } else {
+    const { data: userData, error: userError } = await sb.auth.getUser();
+    if (userError || !userData.user) return { ok: false, error: "ログイン情報を確認できません" };
+    const { data, error } = await sb
+      .from("bot_read_items")
+      .insert({
+        owner_id: userData.user.id,
+        title,
+        value,
+        unit,
+        notes,
+        builtin_key: null,
+        sort_order: nextSortOrder(state.botReadItems),
+        source: "app",
+        created_by: "app",
+      })
+      .select("*")
+      .single();
+    if (error) return { ok: false, error: botReadError(error) };
+    state.botReadItems.push(asBotReadItem(data as Record<string, unknown>));
+  }
+  if (isBuiltinKey(builtinKey) && state.settings) {
+    const patched = await saveSettings({
+      display_name: state.settings.display_name,
+      timezone: "Asia/Tokyo",
+      buffer_minutes_per_day: state.settings.buffer_minutes_per_day,
+      prep_minutes: state.settings.prep_minutes,
+      english_minutes_per_day: state.settings.english_minutes_per_day,
+      meal_minutes: state.settings.meal_minutes,
+      bath_minutes: state.settings.bath_minutes,
+      laundry_interval_days: state.settings.laundry_interval_days,
+      day_length_hours: state.settings.day_length_hours,
+      ...settingsPatchFromBuiltin(builtinKey, value),
+    });
+    if (!patched.ok) return patched;
+  }
+  return { ok: true };
+}
+
+export async function deleteBotReadItem(id: string): Promise<Result> {
+  const gated = guard();
+  if (!gated.ok) return gated;
+  if (state.mode === "demo") {
+    state.botReadItems = state.botReadItems.filter((item) => item.id !== id);
+    persist();
+    return { ok: true };
+  }
+  const { error } = await client().from("bot_read_items").delete().eq("id", id);
+  if (error) return { ok: false, error: botReadError(error) };
+  state.botReadItems = state.botReadItems.filter((item) => item.id !== id);
   return { ok: true };
 }
 

@@ -11,6 +11,7 @@ import type {
   TravelTime,
   WakeSleepLog,
   Wish,
+  BotReadItem,
 } from "./types";
 
 export const SCREENS: Screen[] = ["calendar", "requests", "todos", "travel", "settings"];
@@ -32,6 +33,7 @@ export const state = {
   jumpNowMinutes: null as number | null,
   editingTodo: null as string | null,
   editingTravel: null as string | null,
+  editingBotRead: null as string | null,
   blocks: [] as ScheduleBlock[],
   todos: [] as Todo[],
   wishes: [] as Wish[],
@@ -39,6 +41,8 @@ export const state = {
   requests: [] as ChangeRequest[],
   travels: [] as TravelTime[],
   settings: null as Settings | null,
+  botReadItems: [] as BotReadItem[],
+  botReadNotice: null as string | null,
   mcpTokens: [] as McpToken[],
   mcpFreshToken: null as string | null,
   mcpNotice: null as string | null,

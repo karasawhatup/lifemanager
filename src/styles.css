@@ -345,6 +345,7 @@ button:disabled { opacity: 0.55; }
 .card-actions { grid-column: 2; display: flex; gap: 8px; }
 .card.travel-card { grid-template-columns: 1fr; }
 .card.travel-card .card-actions { grid-column: 1; }
+.bot-read { margin: 8px 0 16px; }
 .kicker {
   margin: 0 0 6px;
   font-family: Outfit, sans-serif;

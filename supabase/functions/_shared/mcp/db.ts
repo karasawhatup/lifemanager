@@ -47,6 +47,7 @@ const TABLES = new Set([
   "change_requests",
   "travel_times",
   "settings",
+  "bot_read_items",
   "long_projects",
   "project_milestones",
   "habit_tasks",

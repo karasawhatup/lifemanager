@@ -1,3 +1,4 @@
+import { asBotReadItem, seedBotReadItems } from "./bot-read";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { addDays, todayTokyo, tokyoNowMinutes, tokyoStamp } from "./time";
 import type {
@@ -252,7 +253,7 @@ export function seedBundle(now = new Date()): Bundle {
     updated_at: at,
   };
 
-  return { blocks, todos, wishes, logs, requests, travels, settings };
+  return { blocks, todos, wishes, logs, requests, travels, settings, botReadItems: seedBotReadItems(settings, at) };
 }
 
 function route(from: string, to: string, minutes: number, notes: string | null): TravelTime {
@@ -284,12 +285,26 @@ function isBundle(value: unknown): value is Bundle {
   );
 }
 
+function withBotReadItems(bundle: Bundle): Bundle {
+  if (Array.isArray(bundle.botReadItems)) {
+    return {
+      ...bundle,
+      botReadItems: bundle.botReadItems.map((item) => asBotReadItem(item as unknown as Record<string, unknown>)),
+    };
+  }
+  return { ...bundle, botReadItems: seedBotReadItems(bundle.settings) };
+}
+
 export function loadDemo(): Bundle {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      if (isBundle(parsed)) return parsed;
+      if (isBundle(parsed)) {
+        const next = withBotReadItems(parsed);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        return next;
+      }
     }
   } catch {
     /* fall through to a fresh seed */
