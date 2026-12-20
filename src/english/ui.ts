@@ -26,7 +26,7 @@ import { emit, state } from "./state";
 import { scenarioLabel } from "./catalog";
 import { bindSpeaking, handleSpeakingAction, pronunciationPage, speakingPage } from "./speaking-ui";
 import { stopSpeaking } from "./conversation";
-import { ENGLISH_APP_NAME, appSwitch } from "../app-shell";
+import { APP_NAME, ENGLISH_APP_NAME, appSwitch } from "../app-shell";
 import { paintToast, showToast } from "./toast";
 import { addDays, formatStamp, shortMonthDay, tokyoDate, weekdayOf } from "../time";
 import type {
@@ -185,12 +185,12 @@ export function render(): void {
     }, 30);
   }
   lastDialogKey = key;
-  document.title = state.screen === "home" || state.booting ? ENGLISH_APP_NAME : `${barTitle(state.screen)} · ${ENGLISH_APP_NAME}`;
+  document.title = state.screen === "home" || state.booting ? APP_NAME : `${barTitle(state.screen)} · ${APP_NAME}`;
   paintToast();
 }
 
 function splash(): string {
-  return `<div class="splash" role="status"><div class="progress" aria-hidden="true"></div><p class="title">${ENGLISH_APP_NAME}</p></div>`;
+  return `<div class="splash" role="status"><div class="progress" aria-hidden="true"></div><p class="title">${APP_NAME}</p></div>`;
 }
 
 function page(): string {
@@ -665,7 +665,7 @@ function loginPage(): string {
     <a class="btn text" href="../">予定に戻る</a>
     ${offline}
     <div class="login-card">
-      <h1>${ENGLISH_APP_NAME}</h1>
+      <h1>${APP_NAME}</h1>
       <p class="supporting">${signup ? "メールアドレスで登録します。予定の画面と同じアカウントです。" : "LIFEMANAGER と同じメールアドレスとパスワードです。はじめての人は新規登録です。"}</p>
       ${state.authNotice ? `<p class="banner">${esc(state.authNotice)}</p>` : ""}
       ${navigator.onLine !== false && state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}

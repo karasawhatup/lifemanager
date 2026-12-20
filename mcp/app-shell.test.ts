@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { appSwitch, isEnglishOnlyWorker, isEnglishStudyCache } from "../src/app-shell.ts";
+import { APP_NAME, ENGLISH_APP_NAME, appSwitch, isEnglishOnlyWorker, isEnglishStudyCache } from "../src/app-shell.ts";
 
 test("the old english worker is recognized without touching the LIFEMANAGER worker", () => {
   assert.equal(isEnglishOnlyWorker("https://karasawhatup.github.io/lifemanager/english/sw.js"), true);
@@ -15,6 +15,11 @@ test("only the retired english caches are selected", () => {
   assert.equal(isEnglishStudyCache("english-study-v1"), true);
   assert.equal(isEnglishStudyCache("lifemanager-v5"), false);
   assert.equal(isEnglishStudyCache("english-study"), false);
+});
+
+test("the product name is LIFEMANAGER and ENGLISHMANAGER stays the english section", () => {
+  assert.equal(APP_NAME, "LIFEMANAGER");
+  assert.equal(ENGLISH_APP_NAME, "ENGLISHMANAGER");
 });
 
 test("app links stay inside LIFEMANAGER and name the english screen", () => {
@@ -31,6 +36,10 @@ test("app links stay inside LIFEMANAGER and name the english screen", () => {
 });
 
 test("pages share the LIFEMANAGER manifest", () => {
+  const root = readFileSync("index.html", "utf8");
+  assert.match(root, /rel="manifest" href="\.\/manifest\.webmanifest"/);
+  assert.match(root, /apple-mobile-web-app-title" content="LIFEMANAGER"/);
+  assert.match(root, /<title>LIFEMANAGER<\/title>/);
   for (const file of ["english/index.html", "projects/index.html", "habits/index.html"]) {
     const html = readFileSync(file, "utf8");
     assert.match(html, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
@@ -38,8 +47,15 @@ test("pages share the LIFEMANAGER manifest", () => {
     assert.match(html, /apple-mobile-web-app-title" content="LIFEMANAGER"/);
   }
   const english = readFileSync("english/index.html", "utf8");
-  assert.match(english, /<title>ENGLISHMANAGER<\/title>/);
+  assert.match(english, /<title>LIFEMANAGER<\/title>/);
+  assert.doesNotMatch(english, /<title>ENGLISHMANAGER<\/title>/);
   assert.doesNotMatch(english, /英語学習/);
+  const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8")) as {
+    name: string;
+    short_name: string;
+  };
+  assert.equal(manifest.name, "LIFEMANAGER");
+  assert.equal(manifest.short_name, "LIFEMANAGER");
   assert.equal(existsSync("public/manifest.webmanifest"), true);
   assert.equal(existsSync("public/english/manifest.webmanifest"), false);
   assert.equal(existsSync("public/projects/manifest.webmanifest"), false);
@@ -62,7 +78,13 @@ test("one service worker covers english and the old worker only unregisters", ()
   assert.doesNotMatch(page, /beforeinstallprompt/);
   const ui = readFileSync("src/english/ui.ts", "utf8");
   assert.match(ui, /ENGLISH_APP_NAME/);
+  assert.match(ui, /APP_NAME/);
+  assert.match(ui, /document\.title = state\.screen === "home" \|\| state\.booting \? APP_NAME/);
+  assert.match(ui, /\$\{barTitle\(state\.screen\)\} · \$\{APP_NAME\}/);
+  assert.match(ui, /splash[\s\S]*APP_NAME/);
+  assert.match(ui, /<h1>\$\{APP_NAME\}<\/h1>/);
   assert.match(ui, /appSwitch\("english"/);
+  assert.doesNotMatch(ui, /document\.title = .*ENGLISH_APP_NAME/);
   assert.doesNotMatch(ui, /ホーム画面に追加/);
   assert.doesNotMatch(ui, /英語学習/);
 });
