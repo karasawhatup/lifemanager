@@ -14,6 +14,8 @@ export default defineConfig({
         english: fileURLToPath(new URL("./english/index.html", import.meta.url)),
         projects: fileURLToPath(new URL("./projects/index.html", import.meta.url)),
         habits: fileURLToPath(new URL("./habits/index.html", import.meta.url)),
+        mcp: fileURLToPath(new URL("./mcp/index.html", import.meta.url)),
+        mcpAuthorize: fileURLToPath(new URL("./mcp/authorize/index.html", import.meta.url)),
       },
     },
   },

@@ -13,7 +13,7 @@ test("the old english worker is recognized without touching the LIFEMANAGER work
 
 test("only the retired english caches are selected", () => {
   assert.equal(isEnglishStudyCache("english-study-v1"), true);
-  assert.equal(isEnglishStudyCache("lifemanager-v5"), false);
+  assert.equal(isEnglishStudyCache("lifemanager-v6"), false);
   assert.equal(isEnglishStudyCache("english-study"), false);
 });
 

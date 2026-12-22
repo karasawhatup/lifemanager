@@ -1,0 +1,29 @@
+html, body { height: auto; min-height: 100%; }
+html:has(body.oauth-body),
+body.oauth-body {
+  min-height: 100dvh;
+  background:
+    radial-gradient(880px 380px at 50% -12%, rgba(186, 206, 238, 0.16), transparent 58%),
+    var(--bg);
+}
+body.oauth-body .warn { font-size: 15px; }
+.oauth-main {
+  width: min(480px, 100%);
+  margin: 0 auto;
+  padding: calc(28px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
+}
+.oauth-main h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.oauth-main p { color: var(--muted); line-height: 1.6; }
+.oauth-kicker {
+  font-family: Outfit, sans-serif;
+  letter-spacing: 0.28em;
+  font-size: 11px;
+  color: var(--faint);
+  margin: 0 0 10px;
+}
+.oauth-main code { word-break: break-all; color: var(--accent); }

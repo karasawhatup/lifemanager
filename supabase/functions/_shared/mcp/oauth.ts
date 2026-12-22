@@ -12,6 +12,21 @@ export type OAuthDeps = {
 
 const HOSTS = new Set(["chatgpt.com", "claude.ai", "claude.com", "anthropic.com"]);
 
+/** GitHub Pages hosts the interactive OAuth UI. Edge Functions on *.supabase.co rewrite text/html to text/plain. */
+export const AUTHORIZE_PAGE = "https://karasawhatup.github.io/lifemanager/mcp/authorize/";
+export const MCP_HELP_PAGE = "https://karasawhatup.github.io/lifemanager/mcp/";
+
+const AUTHORIZE_QUERY_KEYS = [
+  "client_id",
+  "redirect_uri",
+  "code_challenge",
+  "code_challenge_method",
+  "response_type",
+  "state",
+  "scope",
+  "resource",
+] as const;
+
 export function canonicalRedirect(value: string): string | null {
   let url: URL;
   try {
@@ -130,18 +145,19 @@ export async function handleAuthorize(req: Request, deps: OAuthDeps): Promise<Re
   const state = clean(params.get("state") ?? "").slice(0, 512);
   const resource = params.get("resource") ?? "";
   const allowedScopes = parseScopes(params.get("scope"));
+  const asJson = req.method === "POST" && wantsJson(req);
   if (!clientId || !redirect || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge) || method !== "S256" || responseType !== "code") {
-    return html(page("接続できません", "<p>認可リクエストの項目が足りないか、リダイレクト先が許可されていません。</p>"), 400);
+    return authorizeFailure(params, asJson, 400, "invalid_request", "認可リクエストの項目が足りないか、リダイレクト先が許可されていません。");
   }
   if (resource && resource.replace(/\/$/, "") !== deps.resource.replace(/\/$/, "")) {
-    return html(page("接続できません", "<p>接続先の URL がこのサーバーと違います。</p>"), 400);
+    return authorizeFailure(params, asJson, 400, "invalid_target", "接続先の URL がこのサーバーと違います。");
   }
-  if (!allowedScopes) return html(page("接続できません", "<p>scope は read か write です。</p>"), 400);
+  if (!allowedScopes) return authorizeFailure(params, asJson, 400, "invalid_scope", "scope は read か write です。");
   const clientOk = await clientAllows(deps, clientId, redirect);
-  if (!clientOk) return html(page("接続できません", "<p>このクライアントは登録されていません。</p>"), 400);
+  if (!clientOk) return authorizeFailure(params, asJson, 400, "invalid_client", "このクライアントは登録されていません。");
 
   if (req.method === "GET") {
-    return html(loginPage({ clientId, redirect, challenge, state, resource: deps.resource, scopes: allowedScopes }), 200);
+    return redirectTo(authorizePageUrl(params));
   }
 
   const email = (params.get("email") ?? "").trim();
@@ -149,14 +165,14 @@ export async function handleAuthorize(req: Request, deps: OAuthDeps): Promise<Re
   const label = clean(params.get("label") ?? "") || defaultLabel(redirect);
   const scope = params.get("chosen_scope") ?? "";
   if (!allowedScopes.includes(scope as "read" | "write") || (scope !== "read" && scope !== "write")) {
-    return html(loginPage({ clientId, redirect, challenge, state, resource: deps.resource, scopes: allowedScopes, error: "権限を選び直してください。" }), 400);
+    return authorizeFailure(params, asJson, 400, "invalid_chosen_scope", "権限を選び直してください。");
   }
   if (label.length > 80 || email.length > 200 || password.length < 1 || password.length > 200) {
-    return html(loginPage({ clientId, redirect, challenge, state, resource: deps.resource, scopes: allowedScopes, error: "入力を確認してください。" }), 400);
+    return authorizeFailure(params, asJson, 400, "invalid_input", "入力を確認してください。");
   }
   const user = await deps.verifyPassword(email, password);
   if (!user) {
-    return html(loginPage({ clientId, redirect, challenge, state, resource: deps.resource, scopes: allowedScopes, error: "メールアドレスまたはパスワードが違います。" }), 401);
+    return authorizeFailure(params, asJson, 401, "invalid_credentials", "メールアドレスまたはパスワードが違います。");
   }
   const active = await deps.db.select("mcp_access_tokens", {
     filters: [eq("owner_id", user.userId), isNull("revoked_at")],
@@ -164,7 +180,7 @@ export async function handleAuthorize(req: Request, deps: OAuthDeps): Promise<Re
     limit: 21,
   });
   if (active.length >= 20) {
-    return html(page("トークンが多すぎます", "<p>設定画面で古いトークンを取り消してから、もう一度つないでください。</p>"), 400);
+    return authorizeFailure(params, asJson, 400, "too_many_tokens", "設定画面で古いトークンを取り消してから、もう一度つないでください。");
   }
   const code = randomToken("lmoc_");
   await deps.db.insert("mcp_oauth_codes", {
@@ -181,7 +197,8 @@ export async function handleAuthorize(req: Request, deps: OAuthDeps): Promise<Re
   const dest = new URL(redirect);
   dest.searchParams.set("code", code);
   if (state) dest.searchParams.set("state", state);
-  return new Response(null, { status: 302, headers: { Location: dest.href, "Cache-Control": "no-store" } });
+  if (asJson) return json({ redirect: dest.href }, 200);
+  return redirectTo(dest.href);
 }
 
 export async function handleToken(req: Request, deps: OAuthDeps): Promise<Response> {
@@ -418,53 +435,34 @@ function oauthError(status: number, error: string, description: string): Respons
   return json({ error, error_description: description }, status);
 }
 
-function html(body: string, status: number): Response {
-  return new Response(body, {
-    status,
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-  });
+export function redirectTo(location: string): Response {
+  return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
 }
 
-function esc(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : ch === '"' ? "&quot;" : "&#39;"));
+export function authorizePageUrl(params: URLSearchParams, error?: string): string {
+  const dest = new URL(AUTHORIZE_PAGE);
+  for (const key of AUTHORIZE_QUERY_KEYS) {
+    const value = params.get(key);
+    if (value) dest.searchParams.set(key, value);
+  }
+  if (error) dest.searchParams.set("error", error);
+  return dest.href;
 }
 
-function page(title: string, inner: string): string {
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
-<style>body{margin:0;background:#07080a;color:#f4f5f7;font:16px/1.5 sans-serif}main{max-width:420px;margin:0 auto;padding:28px 16px}h1{font-size:22px}p,label{color:#c5c8d0}input,select,button{font:inherit;width:100%;box-sizing:border-box}input,select{margin:6px 0 14px;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:#0c0d11;color:#f4f5f7}button{height:46px;border:0;border-radius:999px;background:#f3f5f8;color:#121318;font-weight:650}.err{color:#f0c9c9}</style></head><body><main><h1>${esc(title)}</h1>${inner}</main></body></html>`;
+function wantsJson(req: Request): boolean {
+  const accept = (req.headers.get("accept") ?? "").toLowerCase();
+  const type = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (type.includes("application/json")) return true;
+  return accept.includes("application/json") && !accept.includes("text/html");
 }
 
-function loginPage(input: {
-  clientId: string;
-  redirect: string;
-  challenge: string;
-  state: string;
-  resource: string;
-  scopes: string[];
-  error?: string;
-}): string {
-  const options = input.scopes
-    .map((scope) => `<option value="${scope}"${scope === "read" ? " selected" : ""}>${scope === "read" ? "読むだけ" : "読み書き"}</option>`)
-    .join("");
-  const error = input.error ? `<p class="err">${esc(input.error)}</p>` : "";
-  return page(
-    "LIFEMANAGER に接続",
-    `${error}<p>LIFEMANAGER のログインと同じメールアドレスとパスワードです。接続すると、設定画面にトークンの名前だけが残ります。生のトークンはここには残りません。</p>
-<form method="post" action="${esc(input.resource)}/oauth/authorize">
-<input type="hidden" name="client_id" value="${esc(input.clientId)}">
-<input type="hidden" name="redirect_uri" value="${esc(input.redirect)}">
-<input type="hidden" name="code_challenge" value="${esc(input.challenge)}">
-<input type="hidden" name="code_challenge_method" value="S256">
-<input type="hidden" name="response_type" value="code">
-<input type="hidden" name="state" value="${esc(input.state)}">
-<input type="hidden" name="scope" value="${esc(input.scopes.join(" "))}">
-<input type="hidden" name="resource" value="${esc(input.resource)}">
-<label>名前<input name="label" maxlength="80" value="${esc(defaultLabel(input.redirect))}"></label>
-<label>権限<select name="chosen_scope">${options}</select></label>
-<label>メール<input name="email" type="email" autocomplete="username" required></label>
-<label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
-<button type="submit">接続する</button>
-</form>
-<p>読み書きでも、削除は相手が confirm を付けたときだけです。取り消すときは LIFEMANAGER の設定です。</p>`,
-  );
+function authorizeFailure(
+  params: URLSearchParams,
+  asJson: boolean,
+  status: number,
+  error: string,
+  description: string,
+): Response {
+  if (asJson) return oauthError(status, error, description);
+  return redirectTo(authorizePageUrl(params, error));
 }

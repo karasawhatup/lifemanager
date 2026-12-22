@@ -5,7 +5,9 @@ import {
   handleRegister,
   handleRevoke,
   handleToken,
+  MCP_HELP_PAGE,
   protectedResource,
+  redirectTo,
   verifySupabasePassword,
 } from "./oauth.ts";
 import { dispatchRpc } from "./protocol.ts";
@@ -84,14 +86,19 @@ export async function handleRequest(req: Request, deps: ServerDeps): Promise<Res
   if (path !== "/") return json({ error: "not_found" }, 404);
 
   if (req.method === "GET") {
-    if ((req.headers.get("accept") ?? "").includes("text/event-stream")) {
+    const accept = req.headers.get("accept") ?? "";
+    if (accept.includes("text/event-stream")) {
       return withCors(new Response(null, { status: 405, headers: { Allow: "POST, DELETE, OPTIONS" } }));
     }
-    return withCors(
-      new Response(helpPage(resource), {
-        status: 200,
-        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-      }),
+    if (accept.includes("text/html")) return withCors(redirectTo(MCP_HELP_PAGE));
+    return json(
+      {
+        name: "LIFEMANAGER MCP",
+        resource,
+        documentation: MCP_HELP_PAGE,
+        authorization_server: `${resource}/.well-known/oauth-authorization-server`,
+      },
+      200,
     );
   }
   if (req.method === "DELETE") return withCors(new Response(null, { status: 204 }));
@@ -115,13 +122,4 @@ export async function handleRequest(req: Request, deps: ServerDeps): Promise<Res
     return withCors(new Response(null, { status: outcome.status, headers: outcome.headers }));
   }
   return json(outcome.body, outcome.status, outcome.headers);
-}
-
-function helpPage(resource: string): string {
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>LIFEMANAGER MCP</title>
-<style>body{margin:0;background:#07080a;color:#f4f5f7;font:16px/1.5 sans-serif}main{max-width:460px;margin:0 auto;padding:28px 16px}code{word-break:break-all}</style></head>
-<body><main><h1>LIFEMANAGER MCP</h1>
-<p>これは予定と ENGLISHMANAGER を読み書きする MCP サーバーです。トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。</p>
-<p>接続先<br><code>${resource}</code></p>
-<p>手順はリポジトリの docs/mcp.md です。</p></main></body></html>`;
 }

@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "types": []
   },
-  "include": ["mcp", "supabase/functions/mcp", "supabase/functions/_shared/mcp", "src/tracks/plugins/resolve.ts"]
+  "include": ["mcp", "supabase/functions/mcp", "supabase/functions/_shared/mcp", "src/tracks/plugins/resolve.ts", "src/mcp/oauth-params.ts"]
 }

@@ -427,6 +427,15 @@ test("notifications return 202 and sse is not offered", async () => {
   assert.equal(await note.text(), "");
   const sse = await handleRequest(new Request(BASE, { headers: { accept: "text/event-stream" } }), deps(db));
   assert.equal(sse.status, 405);
+  const help = await handleRequest(new Request(BASE, { headers: { accept: "text/html" } }), deps(db));
+  assert.equal(help.status, 302);
+  assert.equal(help.headers.get("Location"), "https://karasawhatup.github.io/lifemanager/mcp/");
+  assert.equal((help.headers.get("content-type") ?? "").includes("text/html"), false);
+  const helpJson = await handleRequest(new Request(BASE), deps(db));
+  assert.equal(helpJson.status, 200);
+  assert.match(helpJson.headers.get("content-type") ?? "", /application\/json/);
+  const helpBody = (await helpJson.json()) as { documentation?: string };
+  assert.equal(helpBody.documentation, "https://karasawhatup.github.io/lifemanager/mcp/");
 });
 
 test("oauth metadata, pkce login, and refresh", async () => {
@@ -465,6 +474,20 @@ test("oauth metadata, pkce login, and refresh", async () => {
     label: "ChatGPT",
     chosen_scope: "write",
   });
+  const authorizeGet = await handleRequest(
+    new Request(
+      `${BASE}/oauth/authorize?client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent("https://chatgpt.com/connector_platform_oauth_redirect")}&code_challenge=${challenge}&code_challenge_method=S256&response_type=code&state=xyz&scope=read+write&resource=${encodeURIComponent(BASE)}`,
+    ),
+    server,
+  );
+  assert.equal(authorizeGet.status, 302);
+  const authorizeUi = new URL(authorizeGet.headers.get("Location") ?? "");
+  assert.equal(authorizeUi.origin + authorizeUi.pathname, "https://karasawhatup.github.io/lifemanager/mcp/authorize/");
+  assert.equal(authorizeUi.searchParams.get("client_id"), client.client_id);
+  assert.equal(authorizeUi.searchParams.get("state"), "xyz");
+  assert.equal((authorizeGet.headers.get("content-type") ?? "").includes("text/html"), false);
+  assert.equal((await authorizeGet.text()).includes("<form"), false);
+
   const login = await handleRequest(
     new Request(`${BASE}/oauth/authorize`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form }),
     server,
@@ -530,8 +553,85 @@ test("evil client metadata is not fetched", async () => {
     new Request(`${BASE}/oauth/authorize?client_id=https://evil.example/client.json&redirect_uri=https://evil.example/callback&code_challenge=${"a".repeat(43)}&code_challenge_method=S256&response_type=code`),
     server,
   );
-  assert.equal(res.status, 400);
+  assert.equal(res.status, 302);
+  const location = new URL(res.headers.get("Location") ?? "");
+  assert.equal(location.origin + location.pathname, "https://karasawhatup.github.io/lifemanager/mcp/authorize/");
+  assert.equal(location.searchParams.get("error"), "invalid_request");
   assert.equal(called, false);
+  assert.equal((await res.text()).includes("<html"), false);
+});
+
+test("oauth authorize errors stay off supabase html", async () => {
+  const db = memory();
+  const server = deps(db);
+  const registered = await handleRequest(
+    new Request(`${BASE}/oauth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"], client_name: "ChatGPT" }),
+    }),
+    server,
+  );
+  const client = (await registered.json()) as { client_id: string };
+  const challenge = "a".repeat(43);
+  const badPassword = new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    response_type: "code",
+    state: "xyz",
+    scope: "read write",
+    resource: BASE,
+    email: "xolda@example.com",
+    password: "wrong",
+    label: "ChatGPT",
+    chosen_scope: "read",
+  });
+  const denied = await handleRequest(
+    new Request(`${BASE}/oauth/authorize`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/html" },
+      body: badPassword,
+    }),
+    server,
+  );
+  assert.equal(denied.status, 302);
+  const deniedUi = new URL(denied.headers.get("Location") ?? "");
+  assert.equal(deniedUi.origin + deniedUi.pathname, "https://karasawhatup.github.io/lifemanager/mcp/authorize/");
+  assert.equal(deniedUi.searchParams.get("error"), "invalid_credentials");
+  assert.equal(deniedUi.searchParams.get("password"), null);
+  assert.equal((denied.headers.get("content-type") ?? "").includes("text/html"), false);
+
+  const jsonDenied = await handleRequest(
+    new Request(`${BASE}/oauth/authorize`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        client_id: client.client_id,
+        redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        response_type: "code",
+        state: "xyz",
+        scope: "read write",
+        resource: BASE,
+        email: "xolda@example.com",
+        password: "wrong",
+        label: "ChatGPT",
+        chosen_scope: "read",
+      }),
+    }),
+    server,
+  );
+  assert.equal(jsonDenied.status, 401);
+  const jsonBody = (await jsonDenied.json()) as { error?: string; error_description?: string };
+  assert.equal(jsonBody.error, "invalid_credentials");
+  assert.match(jsonBody.error_description ?? "", /パスワード/);
+
+  const missing = await handleRequest(new Request(`${BASE}/oauth/authorize`), server);
+  assert.equal(missing.status, 302);
+  assert.equal(new URL(missing.headers.get("Location") ?? "").searchParams.get("error"), "invalid_request");
 });
 
 test("stdio speaks the same tools", async () => {
