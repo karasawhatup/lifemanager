@@ -5,7 +5,7 @@ import {
 import { todayTokyo } from "../time";
 import type { HabitTask, LifeLog, LongProject, Milestone, TrackBundle } from "./types";
 
-const KEY = "lifemanager.tracks.v1";
+const KEY = "lifemanager.tracks.v2";
 
 function stamp(iso = new Date().toISOString()): string {
   return iso;
@@ -91,7 +91,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
     node(milestoneBase, null, "基礎を固める", "done", 100, 1, addDays(today, -2)),
     node(milestoneWords, milestoneBase, "単語帳を一周", "open", 40, 2, addDays(today, 14)),
     node(crypto.randomUUID(), milestoneWords, "1章", "done", 100, 3, null),
-    node(crypto.randomUUID(), milestoneWords, "2章", "open", 40, 4, null),
+    node(crypto.randomUUID(), milestoneWords, "2章", "open", 0, 4, null),
     node(milestoneGrammar, milestoneBase, "文法の型", "open", 0, 5, addDays(today, 21)),
     node(milestoneExam, null, "模試を受ける", "open", 0, 6, addDays(today, 7)),
     node(milestoneFinal, milestoneExam, "本番", "open", 0, 7, addDays(today, 70)),

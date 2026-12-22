@@ -239,13 +239,15 @@ export type SkillTreeView = {
   currentIds: string[];
 };
 
-const NODE_W = 132;
-const NODE_H = 78;
-const GAP_X = 28;
-const GAP_Y = 56;
-const PAD = 16;
+export const SKILL_NODE_W = 132;
+export const SKILL_NODE_H = 78;
 
-export function layoutSkillTree(items: MilestoneLike[]): SkillTreeView {
+export function layoutSkillTree(items: MilestoneLike[], compact = false): SkillTreeView {
+  const NODE_W = compact ? 108 : SKILL_NODE_W;
+  const NODE_H = compact ? 70 : SKILL_NODE_H;
+  const GAP_X = compact ? 14 : 28;
+  const GAP_Y = compact ? 40 : 56;
+  const PAD = compact ? 10 : 16;
   const mine = [...items].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.title.localeCompare(b.title, "ja"));
   const ids = new Set(mine.map((item) => item.id));
   const roots = mine.filter((item) => !item.parent_id || !ids.has(item.parent_id));
@@ -320,6 +322,10 @@ export function layoutSkillTree(items: MilestoneLike[]): SkillTreeView {
     height: maxY + PAD,
     currentIds: nodes.filter((node) => node.state === "current" || node.state === "open").map((node) => node.id),
   };
+}
+
+export function skillNodeSize(compact = false): { w: number; h: number } {
+  return compact ? { w: 108, h: 70 } : { w: SKILL_NODE_W, h: SKILL_NODE_H };
 }
 
 const MINUTE_UNITS = new Set(["分", "ふん", "min", "mins", "minute", "minutes"]);

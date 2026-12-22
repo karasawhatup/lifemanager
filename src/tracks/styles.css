@@ -381,6 +381,7 @@ textarea { min-height: 96px; resize: vertical; }
   text-shadow: var(--glow);
 }
 .reach { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.skill-scroll-hint { display: none; }
 .skill-scroll {
   overflow: auto;
   border: 1px solid var(--line);
@@ -467,6 +468,9 @@ textarea { min-height: 96px; resize: vertical; }
 @media (min-width: 860px) {
   body.projects-app #app { width: min(920px, 100%); }
   .period-grid { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 519px) {
+  .skill-scroll-hint { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .drawer { transition: none; }
