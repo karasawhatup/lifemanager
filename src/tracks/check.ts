@@ -1,4 +1,4 @@
-import { FIELD_LIMITS, normalizeWeekdays } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import { FIELD_LIMITS, TARGET_CADENCES, cadenceOf, normalizeWeekdays } from "../../supabase/functions/_shared/mcp/tracks-logic";
 import type { HabitInput, LogInput, MilestoneInput, ProjectInput } from "./types";
 
 function clean(value: string): string {
@@ -63,11 +63,27 @@ export function checkHabit(input: HabitInput): HabitInput {
   if (weekdays.length < 1) throw new Error("曜日を1つ以上選んでください");
   const notes = input.notes ? clean(input.notes) : null;
   if (notes && notes.length > FIELD_LIMITS.notes) throw new Error("メモは4000文字までです");
+  const content = clean(input.content ?? "");
+  if (content.length > FIELD_LIMITS.content) throw new Error("習慣の内容は2000文字までです");
+  const cadence = cadenceOf(input.target_cadence);
+  if (!(TARGET_CADENCES as readonly string[]).includes(cadence)) throw new Error("日ごとか週ごとを選んでください");
+  let target = input.target_minutes;
+  if (target != null) {
+    target = Math.round(target);
+    if (!Number.isFinite(target) || target < 0) throw new Error("目標の時間を確認してください");
+    if (target === 0) target = null;
+    else if (target > (cadence === "week" ? 10080 : 1440)) {
+      throw new Error(cadence === "week" ? "週の目標は168時間までです" : "1日の目標は24時間までです");
+    }
+  }
   return {
     ...input,
     title,
     weekdays,
     notes,
+    content,
+    target_minutes: target,
+    target_cadence: cadence,
     project_id: input.project_id || null,
     tags: checkTags(input.tags),
     view_id: checkViewId(input.view_id),

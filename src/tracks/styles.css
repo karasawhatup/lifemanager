@@ -503,8 +503,39 @@ textarea { min-height: 96px; resize: vertical; }
 @media (min-width: 520px) {
   #app { border-left: 1px solid rgba(255, 255, 255, 0.06); border-right: 1px solid rgba(255, 255, 255, 0.06); }
 }
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.stat-grid div {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+}
+.stat-grid dt {
+  margin: 0 0 4px;
+  font-family: Outfit, sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--faint);
+}
+.stat-grid dd { margin: 0; font-size: 16px; }
+.day-log {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.day-log:last-child { border-bottom: 0; }
+.day-log strong { font-size: 15px; }
+.chip.every { min-width: 64px; }
+
 @media (min-width: 860px) {
   body.projects-app #app { width: min(920px, 100%); }
+  body.habits-app #app { width: min(720px, 100%); }
   .period-grid { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-width: 519px) {

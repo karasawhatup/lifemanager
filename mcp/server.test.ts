@@ -190,6 +190,7 @@ test("initialize, tools/list, and tools/call", async () => {
     "create_habit",
     "update_habit",
     "delete_habit",
+    "log_habit_time",
     "list_life_entries",
     "log_life_entries",
     "update_life_entry",
@@ -760,6 +761,65 @@ test("shared life logs cross habits and projects, and undo one row", async () =>
     arguments: { id: (await db.select("life_logs"))[0]?.id, confirm: false },
   });
   assert.equal(blocked.body.result?.isError, true);
+});
+
+test("habit tools keep content, weekdays, target time, streak, and date logs", async () => {
+  const db = memory();
+  await seed(db, TOKEN, "write");
+  const created = await call(db, "tools/call", {
+    name: "create_habit",
+    arguments: {
+      title: "英語",
+      content: "単語と長文",
+      every_day: true,
+      target_cadence: "day",
+      target_hours: 1,
+      target_minutes: 0,
+    },
+  });
+  assert.equal(created.body.result?.isError, undefined);
+  const habit = JSON.parse(created.body.result?.content?.[0]?.text ?? "{}") as {
+    id: string;
+    content: string;
+    every_day: boolean;
+    schedule: string;
+    target_minutes: number;
+    target_cadence: string;
+  };
+  assert.equal(habit.content, "単語と長文");
+  assert.equal(habit.every_day, true);
+  assert.equal(habit.schedule, "毎日");
+  assert.equal(habit.target_minutes, 60);
+  assert.equal(habit.target_cadence, "day");
+  const timed = await call(db, "tools/call", {
+    name: "log_habit_time",
+    arguments: { habit_id: habit.id, date: "2026-11-25", hours: 0, minutes: 40, memo: "単語" },
+  });
+  assert.equal(timed.body.result?.isError, undefined);
+  const detail = await call(db, "tools/call", { name: "get_habit", arguments: { id: habit.id } });
+  const view = JSON.parse(detail.body.result?.content?.[0]?.text ?? "{}") as {
+    content: string;
+    streak: number;
+    total_time: { minutes: number; label: string };
+    date_logs: { date: string; minutes: number; label: string }[];
+    target: { minutes: number; cadence: string };
+  };
+  assert.equal(view.content, "単語と長文");
+  assert.equal(view.total_time.minutes, 40);
+  assert.equal(view.total_time.label, "40分");
+  assert.equal(view.date_logs[0]?.date, "2026-11-25");
+  assert.equal(view.date_logs[0]?.minutes, 40);
+  assert.equal(view.target.minutes, 60);
+  assert.equal(view.streak, 1);
+  const updated = await call(db, "tools/call", {
+    name: "update_habit",
+    arguments: { id: habit.id, weekdays: [1, 3, 5], target_cadence: "week", target_minutes: 90, content: "長文を増やす" },
+  });
+  const next = JSON.parse(updated.body.result?.content?.[0]?.text ?? "{}") as { schedule: string; target_cadence: string; content: string; every_day: boolean };
+  assert.equal(next.schedule, "月・水・金");
+  assert.equal(next.every_day, false);
+  assert.equal(next.target_cadence, "week");
+  assert.equal(next.content, "長文を増やす");
 });
 
 test("daily MCP limit returns 429", async () => {

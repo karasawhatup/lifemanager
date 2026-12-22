@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { normalizeWeekdays, type Preset } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import { cadenceOf, normalizeWeekdays, type Preset, type TargetCadence } from "../../supabase/functions/_shared/mcp/tracks-logic";
 import type {
   HabitInput,
   HabitStatus,
@@ -17,7 +17,7 @@ import type {
   TrackSource,
 } from "./types";
 
-export type TrackResult<T> = { ok: true; data: T } | { ok: false; error: string; missing: boolean };
+export type TrackResult<T> = { ok: true; data: T; extrasMissing?: boolean } | { ok: false; error: string; missing: boolean };
 
 function messageOf(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
@@ -41,8 +41,13 @@ export function trackError(err: unknown): string {
   if (/long_projects_dates/i.test(raw)) return "期限は開始日以降にしてください";
   if (/project_milestones_cycle/i.test(raw)) return "輪になるつなぎ方はできません";
   if (/project_milestones_parent|project_milestones_owner/i.test(raw)) return "節目は同じプロジェクトの中に置いてください";
+  if (isMissingColumn(raw) && /content|target_minutes|target_cadence/i.test(raw)) {
+    return "習慣の内容と目標時間の列がまだありません。Supabase の SQL Editor で habit_schedule.sql を一度実行してください";
+  }
   if (isMissingColumn(raw)) return "スキルツリーの新しい列がまだありません。Supabase の SQL Editor で project_skill_tree.sql を一度実行してください";
   if (/habit_tasks_weekdays/i.test(raw)) return "曜日を1つ以上選んでください";
+  if (/habit_tasks_content/i.test(raw)) return "習慣の内容は2000文字までです";
+  if (/habit_tasks_target_minutes|habit_tasks_target_cadence/i.test(raw)) return "目標の時間を確認してください";
   if (/habit_tasks_project|life_logs_project|life_logs_habit|life_logs_one_subject/i.test(raw)) {
     return "記録は自分の習慣かプロジェクトのどちらかに付けてください";
   }
@@ -79,6 +84,16 @@ function projectStatus(value: unknown): ProjectStatus {
 
 function habitStatus(value: unknown): HabitStatus {
   return value === "paused" ? "paused" : "active";
+}
+
+function cadenceField(value: unknown): TargetCadence {
+  return cadenceOf(typeof value === "string" ? value : null);
+}
+
+function targetMinutesOf(value: unknown): number | null {
+  const n = intOrNull(value);
+  if (n == null || n <= 0) return null;
+  return n;
 }
 
 function kindOf(value: unknown): MilestoneKind {
@@ -164,6 +179,9 @@ export function asHabit(row: Record<string, unknown>): HabitTask {
     tags: tagsOf(row.tags),
     view_id: viewIdOf(row.view_id),
     notes: text(row.notes),
+    content: typeof row.content === "string" ? row.content : "",
+    target_minutes: targetMinutesOf(row.target_minutes),
+    target_cadence: cadenceField(row.target_cadence),
     status: habitStatus(row.status),
     source: sourceOf(row.source),
     created_by: text(row.created_by),
@@ -204,12 +222,15 @@ export async function fetchBundle(sb: SupabaseClient): Promise<TrackResult<Track
   ]);
   const error = projects.error || milestones.error || habits.error || logs.error;
   if (error) return fail(error);
+  const habitRows = (habits.data ?? []) as Record<string, unknown>[];
+  const extrasMissing = habitRows.length > 0 && habitRows.every((row) => !("content" in row) || !("target_minutes" in row) || !("target_cadence" in row));
   return {
     ok: true,
+    extrasMissing,
     data: {
       projects: ((projects.data ?? []) as Record<string, unknown>[]).map(asProject),
       milestones: ((milestones.data ?? []) as Record<string, unknown>[]).map(asMilestone),
-      habits: ((habits.data ?? []) as Record<string, unknown>[]).map(asHabit),
+      habits: habitRows.map(asHabit),
       logs: ((logs.data ?? []) as Record<string, unknown>[]).map(asLog),
     },
   };
@@ -272,16 +293,31 @@ export async function removeMilestone(sb: SupabaseClient, id: string): Promise<T
   return { ok: true, data: true };
 }
 
+function withoutHabitExtras<T extends Record<string, unknown>>(input: T): T {
+  const next = { ...input };
+  delete next.content;
+  delete next.target_minutes;
+  delete next.target_cadence;
+  return next;
+}
+
 export async function insertHabit(sb: SupabaseClient, input: HabitInput): Promise<TrackResult<HabitTask>> {
-  const { data, error } = await sb.from("habit_tasks").insert({ ...input, ...STAMP }).select("*").single();
-  if (error) return fail(error);
-  return { ok: true, data: asHabit(data as Record<string, unknown>) };
+  const payload = { ...input, ...STAMP };
+  const first = await sb.from("habit_tasks").insert(payload).select("*").single();
+  if (!first.error) return { ok: true, data: asHabit(first.data as Record<string, unknown>) };
+  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
+  const retry = await sb.from("habit_tasks").insert(withoutHabitExtras(payload)).select("*").single();
+  if (retry.error) return fail(retry.error);
+  return { ok: true, data: asHabit({ ...(retry.data as Record<string, unknown>), ...input }) };
 }
 
 export async function patchHabit(sb: SupabaseClient, id: string, input: HabitInput): Promise<TrackResult<HabitTask>> {
-  const { data, error } = await sb.from("habit_tasks").update(input).eq("id", id).select("*").single();
-  if (error) return fail(error);
-  return { ok: true, data: asHabit(data as Record<string, unknown>) };
+  const first = await sb.from("habit_tasks").update(input).eq("id", id).select("*").single();
+  if (!first.error) return { ok: true, data: asHabit(first.data as Record<string, unknown>) };
+  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
+  const retry = await sb.from("habit_tasks").update(withoutHabitExtras(input as unknown as Record<string, unknown>)).eq("id", id).select("*").single();
+  if (retry.error) return fail(retry.error);
+  return { ok: true, data: asHabit({ ...(retry.data as Record<string, unknown>), ...input }) };
 }
 
 export async function removeHabit(sb: SupabaseClient, id: string): Promise<TrackResult<true>> {

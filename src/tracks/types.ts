@@ -1,6 +1,6 @@
-import type { Preset } from "../../supabase/functions/_shared/mcp/tracks-logic";
+import type { Preset, TargetCadence } from "../../supabase/functions/_shared/mcp/tracks-logic";
 
-export type { Preset };
+export type { Preset, TargetCadence };
 
 export type ProjectStatus = "active" | "paused" | "done";
 export type HabitStatus = "active" | "paused";
@@ -56,6 +56,9 @@ export type HabitTask = {
   tags: string[];
   view_id: string | null;
   notes: string | null;
+  content: string;
+  target_minutes: number | null;
+  target_cadence: TargetCadence;
   status: HabitStatus;
   source: TrackSource;
   created_by: string | null;
@@ -122,6 +125,9 @@ export type HabitInput = {
   tags: string[];
   view_id: string | null;
   notes: string | null;
+  content: string;
+  target_minutes: number | null;
+  target_cadence: TargetCadence;
   status: HabitStatus;
 };
 
