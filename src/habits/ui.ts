@@ -25,15 +25,18 @@ import {
   areaField,
   dialogFrame,
   esc,
+  handleTracksMenuAction,
   loginView,
   rememberScroll,
   restoreScroll,
   selectField,
   selectedDays,
+  setTracksMenuOpen,
   shell,
   snack,
   splash,
   textField,
+  tracksMenuOpen,
   valueOf,
   weekdayChips,
 } from "../tracks/kit";
@@ -348,11 +351,29 @@ export function bindHabits(): void {
   window.addEventListener("hashchange", () => {
     syncHabitHash();
     view.dialog = null;
+    setTracksMenuOpen(false);
     renderHabits();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (view.dialog) {
+      view.dialog = null;
+      renderHabits();
+      return;
+    }
+    if (tracksMenuOpen()) {
+      setTracksMenuOpen(false);
+      renderHabits();
+    }
   });
 }
 
 async function onAction(action: string, el: HTMLElement): Promise<void> {
+  if (handleTracksMenuAction(action)) {
+    if (action === "menu") view.dialog = null;
+    renderHabits();
+    return;
+  }
   if (action === "toggle-day") {
     el.classList.toggle("on");
     el.setAttribute("aria-pressed", el.classList.contains("on") ? "true" : "false");
