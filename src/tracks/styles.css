@@ -26,7 +26,8 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: 0.55; }
-a { color: var(--accent); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid rgba(231, 240, 255, 0.85); outline-offset: 2px; }
 ::placeholder { color: #6d727c; }
 ::selection { background: rgba(200, 220, 255, 0.28); }
@@ -145,6 +146,7 @@ a { color: var(--accent); }
   letter-spacing: 0.18em;
   color: var(--faint);
 }
+h2.kicker { margin-top: 18px; }
 .meter {
   height: 4px;
   margin: 8px 0;
@@ -192,7 +194,7 @@ a { color: var(--accent); }
 }
 .btn.error { color: var(--danger); }
 .btn.block { display: block; width: 100%; margin: 8px 0; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .actions .btn { height: 42px; }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .fab {

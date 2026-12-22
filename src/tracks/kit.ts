@@ -74,7 +74,7 @@ export function dialogFrame(title: string, body: string): string {
 }
 
 function drawer(current: AppPlace): string {
-  const name = tracks.email || (tracks.mode === "demo" ? "デモ" : "あなた");
+  const name = tracks.email || "あなた";
   const mode = tracks.mode === "demo" ? "デモ" : tracks.email ? "同期中" : "未ログイン";
   const items: { id: AppPlace; href: string; title: string; sub: string }[] = [
     { id: "schedule", href: "../", title: "予定", sub: "10分ごとの1日" },
