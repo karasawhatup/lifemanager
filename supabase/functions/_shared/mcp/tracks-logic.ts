@@ -11,6 +11,11 @@ export const MILESTONE_STATUSES = ["open", "done"] as const;
 export const REFLECTION_METRIC = "振り返り";
 export const CHECKIN_METRIC = "チェックイン";
 export const CHECKIN_UNIT = "回";
+export const TIME_METRIC = "作業時間";
+export const TIME_UNIT = "分";
+
+export const SKILL_STATES = ["locked", "open", "current", "done"] as const;
+export type SkillState = (typeof SKILL_STATES)[number];
 
 export const FIELD_LIMITS = {
   title: 120,
@@ -51,6 +56,10 @@ export type MilestoneLike = {
   status: string;
   progress: number;
   due_date: string | null;
+  prereq_ids?: string[] | null;
+  sort_order?: number;
+  node_x?: number | null;
+  node_y?: number | null;
 };
 
 export type HabitLike = {
@@ -139,17 +148,255 @@ function clampProgress(status: string, progress: number): number {
   return Math.min(100, Math.max(0, Math.round(progress)));
 }
 
+function childrenOf<T extends Pick<MilestoneLike, "id" | "parent_id">>(items: T[], id: string): T[] {
+  return items.filter((item) => item.parent_id === id);
+}
+
+function nodeScore(
+  item: Pick<MilestoneLike, "id" | "parent_id" | "status" | "progress">,
+  items: Pick<MilestoneLike, "id" | "parent_id" | "status" | "progress">[],
+  seen: Set<string>,
+): number {
+  if (item.status === "done") return 100;
+  if (seen.has(item.id)) return clampProgress(item.status, item.progress);
+  seen.add(item.id);
+  const kids = childrenOf(items, item.id);
+  if (kids.length === 0) return clampProgress(item.status, item.progress);
+  const avg = kids.reduce((sum, kid) => sum + nodeScore(kid, items, seen), 0) / kids.length;
+  return Math.round(avg);
+}
+
 export function milestonePercent(items: Pick<MilestoneLike, "id" | "parent_id" | "status" | "progress">[]): number | null {
   const tops = items.filter((item) => !item.parent_id);
   if (tops.length === 0) return null;
-  const scores = tops.map((top) => {
-    if (top.status === "done") return 100;
-    const kids = items.filter((item) => item.parent_id === top.id);
-    if (kids.length === 0) return clampProgress(top.status, top.progress);
-    const avg = kids.reduce((sum, kid) => sum + clampProgress(kid.status, kid.progress), 0) / kids.length;
-    return Math.round(avg);
-  });
+  const scores = tops.map((top) => nodeScore(top, items, new Set()));
   return Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length);
+}
+
+export function wouldCycle(
+  items: Pick<MilestoneLike, "id" | "parent_id">[],
+  nodeId: string,
+  parentId: string | null,
+): boolean {
+  if (!parentId) return false;
+  if (parentId === nodeId) return true;
+  const byId = new Map(items.map((item) => [item.id, item]));
+  let walk: string | null = parentId;
+  const seen = new Set<string>([nodeId]);
+  while (walk) {
+    if (seen.has(walk)) return true;
+    seen.add(walk);
+    walk = byId.get(walk)?.parent_id ?? null;
+  }
+  return false;
+}
+
+function prereqsOf(item: MilestoneLike): string[] {
+  return Array.isArray(item.prereq_ids) ? item.prereq_ids.filter((id) => typeof id === "string" && id.length > 0) : [];
+}
+
+function isComplete(item: Pick<MilestoneLike, "status" | "progress">): boolean {
+  return item.status === "done" || clampProgress(item.status, item.progress) >= 100;
+}
+
+export function skillNodeState(item: MilestoneLike, items: MilestoneLike[]): SkillState {
+  if (isComplete(item)) return "done";
+  const byId = new Map(items.map((row) => [row.id, row]));
+  if (item.parent_id) {
+    const parent = byId.get(item.parent_id);
+    if (!parent || !isComplete(parent)) return "locked";
+  }
+  for (const id of prereqsOf(item)) {
+    const need = byId.get(id);
+    if (!need || !isComplete(need)) return "locked";
+  }
+  if (clampProgress(item.status, item.progress) > 0) return "current";
+  const kids = childrenOf(items, item.id);
+  if (kids.some((kid) => isComplete(kid) || clampProgress(kid.status, kid.progress) > 0)) return "current";
+  return "open";
+}
+
+export type SkillTreeNode = {
+  id: string;
+  title: string;
+  parent_id: string | null;
+  state: SkillState;
+  progress: number;
+  due_date: string | null;
+  depth: number;
+  x: number;
+  y: number;
+  prereq_ids: string[];
+};
+
+export type SkillTreeEdge = { from: string; to: string; kind: "parent" | "prereq" };
+
+export type SkillTreeView = {
+  nodes: SkillTreeNode[];
+  edges: SkillTreeEdge[];
+  width: number;
+  height: number;
+  currentIds: string[];
+};
+
+export const SKILL_NODE_W = 148;
+export const SKILL_NODE_H = 96;
+
+export function layoutSkillTree(items: MilestoneLike[], compact = false): SkillTreeView {
+  const NODE_W = compact ? 124 : SKILL_NODE_W;
+  const NODE_H = compact ? 84 : SKILL_NODE_H;
+  const GAP_X = compact ? 16 : 30;
+  const GAP_Y = compact ? 36 : 48;
+  const PAD = compact ? 10 : 16;
+  const mine = [...items].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.title.localeCompare(b.title, "ja"));
+  const ids = new Set(mine.map((item) => item.id));
+  const roots = mine.filter((item) => !item.parent_id || !ids.has(item.parent_id));
+  const widthOf = (id: string, seen: Set<string>): number => {
+    if (seen.has(id)) return 1;
+    seen.add(id);
+    const kids = childrenOf(mine, id);
+    if (kids.length === 0) return 1;
+    return Math.max(1, kids.reduce((sum, kid) => sum + widthOf(kid.id, seen), 0));
+  };
+  const placed = new Map<string, { x: number; y: number; depth: number }>();
+  const place = (item: MilestoneLike, left: number, depth: number, seen: Set<string>): number => {
+    if (seen.has(item.id)) return 1;
+    seen.add(item.id);
+    const kids = childrenOf(mine, item.id);
+    const span = widthOf(item.id, new Set());
+    const x = item.node_x ?? Math.round(PAD + (left + span / 2) * (NODE_W + GAP_X) - NODE_W / 2);
+    const y = item.node_y ?? PAD + depth * (NODE_H + GAP_Y);
+    placed.set(item.id, { x, y, depth });
+    let cursor = left;
+    for (const kid of kids) {
+      const kidSpan = widthOf(kid.id, new Set());
+      place(kid, cursor, depth + 1, seen);
+      cursor += kidSpan;
+    }
+    return span;
+  };
+  let cursor = 0;
+  for (const root of roots) {
+    const span = widthOf(root.id, new Set());
+    place(root, cursor, 0, new Set());
+    cursor += span;
+  }
+  for (const item of mine) {
+    if (!placed.has(item.id)) {
+      placed.set(item.id, {
+        x: item.node_x ?? PAD + cursor * (NODE_W + GAP_X),
+        y: item.node_y ?? PAD,
+        depth: 0,
+      });
+      cursor += 1;
+    }
+  }
+  const nodes: SkillTreeNode[] = mine.map((item) => {
+    const pos = placed.get(item.id) ?? { x: PAD, y: PAD, depth: 0 };
+    return {
+      id: item.id,
+      title: item.title,
+      parent_id: item.parent_id,
+      state: skillNodeState(item, mine),
+      progress: isComplete(item) ? 100 : clampProgress(item.status, item.progress),
+      due_date: item.due_date,
+      depth: pos.depth,
+      x: pos.x,
+      y: pos.y,
+      prereq_ids: prereqsOf(item),
+    };
+  });
+  const edges: SkillTreeEdge[] = [];
+  for (const item of mine) {
+    if (item.parent_id && ids.has(item.parent_id)) edges.push({ from: item.parent_id, to: item.id, kind: "parent" });
+    for (const pre of prereqsOf(item)) {
+      if (ids.has(pre) && pre !== item.parent_id) edges.push({ from: pre, to: item.id, kind: "prereq" });
+    }
+  }
+  const maxX = nodes.reduce((max, node) => Math.max(max, node.x + NODE_W), PAD + NODE_W);
+  const maxY = nodes.reduce((max, node) => Math.max(max, node.y + NODE_H), PAD + NODE_H);
+  return {
+    nodes,
+    edges,
+    width: maxX + PAD,
+    height: maxY + PAD,
+    currentIds: nodes.filter((node) => node.state === "current" || node.state === "open").map((node) => node.id),
+  };
+}
+
+export function skillNodeSize(compact = false): { w: number; h: number } {
+  return compact ? { w: 124, h: 84 } : { w: SKILL_NODE_W, h: SKILL_NODE_H };
+}
+
+const MINUTE_UNITS = new Set(["分", "ふん", "min", "mins", "minute", "minutes"]);
+const HOUR_UNITS = new Set(["時間", "時", "h", "hr", "hrs", "hour", "hours"]);
+const SECOND_UNITS = new Set(["秒", "sec", "secs", "second", "seconds"]);
+
+export function minutesFromLog(log: Pick<LogLike, "metric_name" | "unit" | "value">): number {
+  if (log.value == null || !Number.isFinite(log.value) || log.value < 0) return 0;
+  if (log.metric_name === REFLECTION_METRIC) return 0;
+  const unit = (log.unit ?? "").trim().toLowerCase();
+  if (MINUTE_UNITS.has(unit) || MINUTE_UNITS.has(log.unit ?? "")) return log.value;
+  if (HOUR_UNITS.has(unit) || HOUR_UNITS.has(log.unit ?? "")) return log.value * 60;
+  if (SECOND_UNITS.has(unit) || SECOND_UNITS.has(log.unit ?? "")) return log.value / 60;
+  if (!unit && log.metric_name === TIME_METRIC) return log.value;
+  return 0;
+}
+
+export type TimeSpentView = {
+  minutes: number;
+  hours: number;
+  restMinutes: number;
+  label: string;
+  projectMinutes: number;
+  habitMinutes: number;
+};
+
+export function formatDuration(totalMinutes: number): string {
+  const minutes = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest}分`;
+  if (rest === 0) return `${hours}時間`;
+  return `${hours}時間 ${rest}分`;
+}
+
+export function projectTimeSpent(input: {
+  projectId: string;
+  habits: Pick<HabitLike, "id" | "project_id">[];
+  logs: LogLike[];
+}): TimeSpentView {
+  const logs = logsForProject(input.projectId, input.habits, input.logs);
+  let projectMinutes = 0;
+  let habitMinutes = 0;
+  for (const log of logs) {
+    const add = minutesFromLog(log);
+    if (add <= 0) continue;
+    if (log.project_id === input.projectId) projectMinutes += add;
+    else habitMinutes += add;
+  }
+  const minutes = roundQuantity(projectMinutes + habitMinutes);
+  const whole = Math.round(minutes);
+  return {
+    minutes,
+    hours: Math.floor(whole / 60),
+    restMinutes: whole % 60,
+    label: formatDuration(minutes),
+    projectMinutes: roundQuantity(projectMinutes),
+    habitMinutes: roundQuantity(habitMinutes),
+  };
+}
+
+export function timeEntry(date: string, hours: number, minutes: number, memo: string, groupKey: string | null): EntryDraft {
+  const total = Math.max(0, hours) * 60 + Math.max(0, minutes);
+  return {
+    logged_on: date,
+    metric_name: TIME_METRIC,
+    value: roundQuantity(total),
+    unit: TIME_UNIT,
+    memo: memo.trim() || null,
+    group_key: groupKey,
+  };
 }
 
 export function roundQuantity(value: number): number {
@@ -214,6 +461,8 @@ export type ProgressView = {
   overallPercent: number | null;
   totals: MetricTotal[];
   habits: HabitContribution[];
+  timeSpent: TimeSpentView;
+  skillTree: SkillTreeView;
 };
 
 export function projectProgress(input: {
@@ -235,6 +484,8 @@ export function projectProgress(input: {
     targetPercent: ratio,
     overallPercent: overallPercent(milestones, ratio),
     totals: metricTotals(logs).slice(0, 12),
+    timeSpent: projectTimeSpent({ projectId: input.project.id, habits: input.habits, logs: input.logs }),
+    skillTree: layoutSkillTree(mine),
     habits: linked.map((habit) => {
       const habitLogs = logs.filter((log) => log.habit_id === habit.id);
       return {

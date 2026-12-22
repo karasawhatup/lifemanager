@@ -78,7 +78,7 @@ function drawer(current: AppPlace): string {
   const mode = tracks.mode === "demo" ? "デモ" : tracks.email ? "同期中" : "未ログイン";
   const items: { id: AppPlace; href: string; title: string; sub: string }[] = [
     { id: "schedule", href: "../", title: "予定", sub: "10分ごとの1日" },
-    { id: "projects", href: "../projects/", title: "長期プロジェクト", sub: "目標、節目、振り返り" },
+    { id: "projects", href: "../projects/", title: "長期プロジェクト", sub: "目標、時間、スキルツリー" },
     { id: "habits", href: "../habits/", title: "習慣", sub: "学習、筋トレ、食事、バイト" },
     { id: "english", href: "../english/", title: ENGLISH_APP_NAME, sub: "会話、発音、表現、作文" },
   ];

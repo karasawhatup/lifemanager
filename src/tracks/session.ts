@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readConfig } from "../config";
+import { wouldCycle } from "../../supabase/functions/_shared/mcp/tracks-logic";
 import { checkHabit, checkLog, checkMilestone, checkProject } from "./check";
 import { loadDemoTracks, saveDemoTracks } from "./demo";
 import {
@@ -243,7 +244,13 @@ export async function saveMilestone(id: string | null, input: MilestoneInput): P
   if (!project) return "プロジェクトが見つかりません";
   if (next.parent_id) {
     const parent = tracks.milestones.find((row) => row.id === next.parent_id);
-    if (!parent || parent.project_id !== next.project_id || parent.kind !== "milestone") return "親の節目が見つかりません";
+    if (!parent || parent.project_id !== next.project_id) return "親の節目が見つかりません";
+    if (id && wouldCycle(tracks.milestones, id, next.parent_id)) return "輪になるつなぎ方はできません";
+  }
+  for (const pre of next.prereq_ids ?? []) {
+    const need = tracks.milestones.find((row) => row.id === pre);
+    if (!need || need.project_id !== next.project_id) return "前提の節目が見つかりません";
+    if (id && pre === id) return "自分自身は前提にできません";
   }
   if (tracks.mode === "demo") {
     const at = now();
@@ -254,6 +261,9 @@ export async function saveMilestone(id: string | null, input: MilestoneInput): P
         id: crypto.randomUUID(),
         ...next,
         sort_order: sort,
+        node_x: next.node_x ?? null,
+        node_y: next.node_y ?? null,
+        prereq_ids: next.prereq_ids ?? [],
         source: "app",
         created_by: "app",
         created_at: at,
@@ -270,6 +280,11 @@ export async function saveMilestone(id: string | null, input: MilestoneInput): P
       status: next.status,
       progress: next.progress,
       notes: next.notes,
+      parent_id: next.parent_id,
+      kind: next.kind,
+      prereq_ids: next.prereq_ids ?? [],
+      node_x: next.node_x ?? null,
+      node_y: next.node_y ?? null,
     });
     if (!saved.ok) return saved.error;
     tracks.milestones = tracks.milestones.map((row) => (row.id === id ? saved.data : row));

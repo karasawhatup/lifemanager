@@ -11,12 +11,18 @@ import {
   PRESETS,
   PROJECT_STATUSES,
   REFLECTION_METRIC,
+  TIME_METRIC,
+  TIME_UNIT,
   addDays,
   currentStreak,
   checkedDates,
+  layoutSkillTree,
   normalizeWeekdays,
   projectProgress,
+  projectTimeSpent,
   scheduleLabel,
+  timeEntry,
+  wouldCycle,
   type HabitLike,
   type LogLike,
   type MilestoneLike,
@@ -167,7 +173,25 @@ function asMilestone(row: Row): MilestoneLike {
     status: String(row.status ?? "open"),
     progress: Number(row.progress ?? 0),
     due_date: row.due_date == null ? null : String(row.due_date),
+    prereq_ids: Array.isArray(row.prereq_ids) ? row.prereq_ids.map(String) : [],
+    sort_order: Number(row.sort_order ?? 0),
+    node_x: row.node_x == null ? null : Number(row.node_x),
+    node_y: row.node_y == null ? null : Number(row.node_y),
   };
+}
+
+function readPrereqs(value: unknown): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 8) {
+    throw new ToolError("prereq_ids は uuid を8個までです / prereq_ids is up to 8 uuids");
+  }
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") throw new ToolError("prereq_ids は uuid の配列です / prereq_ids must be uuids");
+    const id = readUuid({ id: item }, "id");
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }
 
 function asHabit(row: Row): HabitLike {
@@ -298,7 +322,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "get_long_project",
-    description: "長期プロジェクトを1件読む。節目、つながった習慣、全体の進み具合、習慣が目標へ足した量を含む。 / Get one long project with milestones, linked habits, overall progress, and habit contribution.",
+    description: "長期プロジェクトを1件読む。目標、達成期間、合計時間、スキルツリー、節目、つながった習慣、全体の進み具合を含む。 / Get one long project with goal, target period, total time, skill tree, milestones, linked habits, and overall progress.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -322,8 +346,14 @@ export const trackTools: Tool[] = [
         logs,
       });
       const partial = projectLogs.length >= 500 || habitLogs.length >= 500;
+      const timeSpent = projectTimeSpent({ projectId, habits: habits.map(asHabit), logs });
+      const skillTree = layoutSkillTree(milestones.map(asMilestone));
       return ok({
         project,
+        goal: project.goal ?? "",
+        target_period: { start_date: project.start_date ?? null, end_date: project.end_date ?? null },
+        total_time: timeSpent,
+        skill_tree: skillTree,
         milestones,
         habits,
         progress,
@@ -444,7 +474,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "list_milestones",
-    description: "長期プロジェクトの節目とサブタスクを読む。 / List milestones and subtasks for one long project.",
+    description: "長期プロジェクトのスキルツリー（節目と枝）を読む。 / List skill-tree milestones and branches for one long project.",
     scope: "read",
     inputSchema: schema({ project_id: idProp, limit: limitProp }, ["project_id"]),
     async handle(args, ctx) {
@@ -461,16 +491,17 @@ export const trackTools: Tool[] = [
   },
   {
     name: "create_milestone",
-    description: `節目またはサブタスクを追加する。parent_id があるときはサブタスク。${MARK} / Create a milestone, or a subtask when parent_id is set.`,
+    description: `スキルツリーのノードを追加する。parent_id で親につなぐ。${MARK} / Create a skill-tree node. parent_id links it under another node.`,
     scope: "write",
     inputSchema: schema(
       {
         project_id: idProp,
-        parent_id: { type: ["string", "null"], format: "uuid", description: "親の節目。サブタスクのときだけ / Parent milestone for a subtask" },
+        parent_id: { type: ["string", "null"], format: "uuid", description: "親ノード。根なら null / Parent node, or null for a root" },
         title: { type: "string" },
         kind: { type: "string", enum: [...MILESTONE_KINDS] },
         due_date: { type: ["string", "null"] },
         progress: { type: "integer", minimum: 0, maximum: 100 },
+        prereq_ids: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 8, description: "親以外の前提 / Extra prerequisites besides the parent" },
         notes: notesProp,
       },
       ["project_id", "title"],
@@ -479,19 +510,23 @@ export const trackTools: Tool[] = [
       const projectId = readUuid(args, "project_id");
       await getOwned(ctx, "long_projects", projectId);
       const parentId = nullableUuid(args, "parent_id") ?? null;
-      const kind = optionalEnum(args, "kind", MILESTONE_KINDS) ?? (parentId ? "subtask" : "milestone");
+      const kind = parentId ? "subtask" : "milestone";
       if (parentId) {
         const parent = await getOwned(ctx, "project_milestones", parentId);
-        if (String(parent.project_id) !== projectId || parent.kind !== "milestone") {
-          throw new ToolError("parent_id は同じプロジェクトの節目です / parent_id must be a milestone in the same project");
+        if (String(parent.project_id) !== projectId) {
+          throw new ToolError("parent_id は同じプロジェクトのノードです / parent_id must be a node in the same project");
         }
-        if (kind !== "subtask") throw new ToolError("親がある行は subtask です / A row with parent_id is a subtask");
-      } else if (kind !== "milestone") {
-        throw new ToolError("サブタスクには parent_id が必要です / A subtask needs parent_id");
+      }
+      const prereq = has(args, "prereq_ids") ? readPrereqs(args.prereq_ids) : [];
+      for (const pre of prereq) {
+        const need = await getOwned(ctx, "project_milestones", pre);
+        if (String(need.project_id) !== projectId) {
+          throw new ToolError("前提は同じプロジェクトのノードです / Prerequisites must be nodes in the same project");
+        }
       }
       const progress = has(args, "progress") ? readNumber(args.progress, "progress", 0, 100) : 0;
       if (!Number.isInteger(progress)) throw new ToolError("progress は 0 から 100 の整数です / progress is an integer from 0 to 100");
-      const row = await insertOwned(ctx, "project_milestones", {
+      const payload = {
         project_id: projectId,
         parent_id: parentId,
         title: readText(args, "title", 1, 160),
@@ -501,15 +536,24 @@ export const trackTools: Tool[] = [
         progress,
         sort_order: Date.parse(ctx.now.toISOString()) % 1_000_000_000,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes) ?? null,
+        prereq_ids: prereq,
         source: "app",
         created_by: "mcp",
-      });
-      return ok(row);
+      };
+      try {
+        return ok(await insertOwned(ctx, "project_milestones", payload));
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : "";
+        if (!/prereq_ids|node_x|node_y|schema cache|column/i.test(raw)) throw err;
+        const { prereq_ids: _unused, ...legacy } = payload;
+        void _unused;
+        return ok(await insertOwned(ctx, "project_milestones", legacy));
+      }
     },
   },
   {
     name: "update_milestone",
-    description: "節目またはサブタスクを更新する。status を done にすると進捗は 100。 / Update a milestone or subtask. status done sets progress to 100.",
+    description: "スキルツリーのノードを更新する。parent_id でつなぎ替え、status を done にすると進捗は 100。 / Update a skill-tree node. parent_id relinks it. status done sets progress to 100.",
     scope: "write",
     inputSchema: schema(
       {
@@ -518,24 +562,60 @@ export const trackTools: Tool[] = [
         due_date: { type: ["string", "null"] },
         status: { type: "string", enum: [...MILESTONE_STATUSES] },
         progress: { type: "integer", minimum: 0, maximum: 100 },
+        parent_id: { type: ["string", "null"], format: "uuid" },
+        prereq_ids: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 8 },
         notes: notesProp,
       },
       ["id"],
     ),
     async handle(args, ctx) {
+      const id = readUuid(args);
+      const current = await getOwned(ctx, "project_milestones", id);
       const status = optionalEnum(args, "status", MILESTONE_STATUSES);
       const progress = has(args, "progress") ? readNumber(args.progress, "progress", 0, 100) : undefined;
       if (progress != null && !Number.isInteger(progress)) {
         throw new ToolError("progress は 0 から 100 の整数です / progress is an integer from 0 to 100");
       }
-      const row = await updateOwned(ctx, "project_milestones", readUuid(args), defined({
+      const parentId = nullableUuid(args, "parent_id");
+      if (typeof parentId === "string") {
+        const parent = await getOwned(ctx, "project_milestones", parentId);
+        if (String(parent.project_id) !== String(current.project_id)) {
+          throw new ToolError("parent_id は同じプロジェクトのノードです / parent_id must be a node in the same project");
+        }
+        const siblings = await listOwned(ctx, "project_milestones", [eq("project_id", String(current.project_id))], [], 200);
+        if (wouldCycle(siblings.map(asMilestone), id, parentId)) {
+          throw new ToolError("輪になるつなぎ方はできません / That link would make a cycle");
+        }
+      }
+      const prereq = has(args, "prereq_ids") ? readPrereqs(args.prereq_ids) : undefined;
+      if (prereq) {
+        for (const pre of prereq) {
+          if (pre === id) throw new ToolError("自分自身は前提にできません / A node cannot require itself");
+          const need = await getOwned(ctx, "project_milestones", pre);
+          if (String(need.project_id) !== String(current.project_id)) {
+            throw new ToolError("前提は同じプロジェクトのノードです / Prerequisites must be nodes in the same project");
+          }
+        }
+      }
+      const patch = defined({
         title: has(args, "title") ? readText(args, "title", 1, 160) : undefined,
         due_date: has(args, "due_date") ? (args.due_date == null ? null : requireDate(args, "due_date")) : undefined,
         status,
         progress: status === "done" ? 100 : progress,
+        parent_id: parentId,
+        kind: parentId === undefined ? undefined : parentId ? "subtask" : "milestone",
+        prereq_ids: prereq,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes),
-      }));
-      return ok(row);
+      });
+      try {
+        return ok(await updateOwned(ctx, "project_milestones", id, patch));
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : "";
+        if (!has(args, "prereq_ids") || !/prereq_ids|schema cache|column/i.test(raw)) throw err;
+        const { prereq_ids: _unused, ...legacy } = patch;
+        void _unused;
+        return ok(await updateOwned(ctx, "project_milestones", id, legacy));
+      }
     },
   },
   {
@@ -777,6 +857,55 @@ export const trackTools: Tool[] = [
         memo: optionalText(args, "memo", FIELD_LIMITS.memo),
       }));
       return ok(row);
+    },
+  },
+  {
+    name: "log_project_time",
+    description: `長期プロジェクトに時間を足す。時間と分を、共通の記録（metric_name=${TIME_METRIC}, unit=${TIME_UNIT}）にする。つながった習慣の分数とは別に、プロジェクト自身の時間になる。${MARK} / Log hours and minutes on a long project as one shared life_logs row.`,
+    scope: "write",
+    inputSchema: schema(
+      {
+        project_id: idProp,
+        date: dateProp,
+        hours: { type: "number", minimum: 0, maximum: 24, description: "時間。省略時は0 / Hours, default 0" },
+        minutes: { type: "number", minimum: 0, maximum: 59, description: "分。省略時は0 / Minutes, default 0" },
+        memo: { type: ["string", "null"] },
+      },
+      ["project_id", "date"],
+    ),
+    async handle(args, ctx) {
+      const projectId = readUuid(args, "project_id");
+      await getOwned(ctx, "long_projects", projectId);
+      const hours = has(args, "hours") ? readNumber(args.hours, "hours", 0, 24) : 0;
+      const minutes = has(args, "minutes") ? readNumber(args.minutes, "minutes", 0, 59) : 0;
+      if (hours === 0 && minutes === 0) throw new ToolError("時間か分を入れてください / Enter hours or minutes");
+      const draft = timeEntry(requireDate(args, "date"), hours, minutes, optionalText(args, "memo", FIELD_LIMITS.memo) ?? "", crypto.randomUUID());
+      const row = await insertOwned(ctx, "life_logs", {
+        logged_on: draft.logged_on,
+        project_id: projectId,
+        habit_id: null,
+        metric_name: draft.metric_name,
+        value: draft.value,
+        unit: draft.unit,
+        memo: draft.memo,
+        group_key: draft.group_key,
+        source: "app",
+        created_by: "mcp",
+      });
+      const logs = await listOwned(ctx, "life_logs", [eq("project_id", projectId)], [{ column: "logged_on", ascending: false }], 500);
+      const habits = await listOwned(ctx, "habit_tasks", [eq("project_id", projectId)], [], 50);
+      const habitLogs: Row[] = [];
+      for (const habit of habits) {
+        habitLogs.push(...await listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 500));
+      }
+      return ok({
+        entry: row,
+        total_time: projectTimeSpent({
+          projectId,
+          habits: habits.map(asHabit),
+          logs: [...logs, ...habitLogs].map(asLog),
+        }),
+      });
     },
   },
   {

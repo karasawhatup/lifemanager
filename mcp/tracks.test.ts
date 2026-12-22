@@ -8,11 +8,18 @@ import {
   currentStreak,
   describeEntries,
   dueHabits,
+  formatDuration,
   homeSummary,
   isScheduled,
+  layoutSkillTree,
   milestonePercent,
+  minutesFromLog,
   projectProgress,
+  projectTimeSpent,
   scheduleLabel,
+  skillNodeState,
+  timeEntry,
+  wouldCycle,
   studyEntries,
   weekdayIndex,
   workoutEntries,
@@ -179,4 +186,71 @@ test("life tracks SQL keeps wishes and locks rows to the owner", () => {
   assert.doesNotMatch(sql, /drop table public\.wishes/i);
   assert.doesNotMatch(sql, /service_role\s*=/);
   assert.doesNotMatch(sql, /eyJ/);
+});
+
+test("project time sums hours and minutes from shared life logs", () => {
+  assert.equal(minutesFromLog({ metric_name: "英語", unit: "分", value: 40 }), 40);
+  assert.equal(minutesFromLog({ metric_name: "作業時間", unit: "時間", value: 1.5 }), 90);
+  assert.equal(minutesFromLog({ metric_name: "振り返り", unit: null, value: null }), 0);
+  assert.equal(formatDuration(90), "1時間 30分");
+  const entry = timeEntry(today, 1, 20, "単語", "g");
+  assert.equal(entry.metric_name, "作業時間");
+  assert.equal(entry.value, 80);
+  assert.equal(entry.unit, "分");
+  const spent = projectTimeSpent({
+    projectId: "p",
+    habits: [{ id: "study", project_id: "p" }],
+    logs: [
+      { logged_on: today, habit_id: "study", project_id: null, metric_name: "英語", value: 40, unit: "分" },
+      { logged_on: today, habit_id: null, project_id: "p", metric_name: "作業時間", value: 50, unit: "分" },
+      { logged_on: today, habit_id: "meal", project_id: null, metric_name: "カレー", value: 700, unit: "kcal" },
+    ],
+  });
+  assert.equal(spent.minutes, 90);
+  assert.equal(spent.projectMinutes, 50);
+  assert.equal(spent.habitMinutes, 40);
+  assert.equal(spent.label, "1時間 30分");
+});
+
+test("skill tree locks children until the parent is done and rejects cycles", () => {
+  const items: MilestoneLike[] = [
+    { id: "root", project_id: "p", parent_id: null, title: "基礎", status: "done", progress: 100, due_date: null },
+    { id: "mid", project_id: "p", parent_id: "root", title: "単語", status: "open", progress: 40, due_date: null },
+    { id: "leaf", project_id: "p", parent_id: "mid", title: "2章", status: "open", progress: 0, due_date: null },
+    { id: "exam", project_id: "p", parent_id: null, title: "模試", status: "open", progress: 0, due_date: null },
+    { id: "final", project_id: "p", parent_id: "exam", title: "本番", status: "open", progress: 0, due_date: null },
+  ];
+  assert.equal(skillNodeState(items[0]!, items), "done");
+  assert.equal(skillNodeState(items[1]!, items), "current");
+  assert.equal(skillNodeState(items[2]!, items), "locked");
+  assert.equal(skillNodeState(items[3]!, items), "open");
+  assert.equal(skillNodeState(items[4]!, items), "locked");
+  assert.equal(wouldCycle(items, "root", "leaf"), true);
+  assert.equal(wouldCycle(items, "exam", "root"), false);
+  const tree = layoutSkillTree(items);
+  assert.equal(tree.nodes.length, 5);
+  assert.ok(tree.edges.some((edge) => edge.from === "root" && edge.to === "mid"));
+  assert.ok(tree.currentIds.includes("mid"));
+  assert.equal(milestonePercent(items) != null, true);
+});
+
+test("skill tree SQL is idempotent and the projects screen shows the new frames", () => {
+  const sql = readFileSync("supabase/project_skill_tree.sql", "utf8");
+  assert.match(sql, /add column if not exists node_x/);
+  assert.match(sql, /add column if not exists prereq_ids/);
+  assert.match(sql, /drop constraint if exists project_milestones_parent_kind/);
+  assert.doesNotMatch(sql, /service_role\s*=/);
+  assert.doesNotMatch(sql, /eyJ/);
+  const ui = readFileSync("src/projects/ui.ts", "utf8");
+  assert.match(ui, /目標 · 目標達成期間/);
+  assert.match(ui, /プロジェクトにかけた合計時間/);
+  assert.match(ui, /スキルツリー/);
+  assert.match(ui, /timeEntry/);
+  const tree = readFileSync("src/projects/skill-tree.ts", "utf8");
+  assert.match(tree, /skill-svg/);
+  assert.match(tree, /<polygon /);
+  assert.match(tree, /<line class="skill-edge/);
+  assert.match(tree, /data-skill-zoom="fit"/);
+  assert.match(tree, /skill-viewport/);
+  assert.doesNotMatch(tree, / C \$\{/);
 });
