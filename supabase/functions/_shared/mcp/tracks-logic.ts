@@ -239,14 +239,14 @@ export type SkillTreeView = {
   currentIds: string[];
 };
 
-export const SKILL_NODE_W = 132;
-export const SKILL_NODE_H = 78;
+export const SKILL_NODE_W = 148;
+export const SKILL_NODE_H = 96;
 
 export function layoutSkillTree(items: MilestoneLike[], compact = false): SkillTreeView {
-  const NODE_W = compact ? 108 : SKILL_NODE_W;
-  const NODE_H = compact ? 70 : SKILL_NODE_H;
-  const GAP_X = compact ? 14 : 28;
-  const GAP_Y = compact ? 40 : 56;
+  const NODE_W = compact ? 124 : SKILL_NODE_W;
+  const NODE_H = compact ? 84 : SKILL_NODE_H;
+  const GAP_X = compact ? 16 : 30;
+  const GAP_Y = compact ? 36 : 48;
   const PAD = compact ? 10 : 16;
   const mine = [...items].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.title.localeCompare(b.title, "ja"));
   const ids = new Set(mine.map((item) => item.id));
@@ -325,7 +325,7 @@ export function layoutSkillTree(items: MilestoneLike[], compact = false): SkillT
 }
 
 export function skillNodeSize(compact = false): { w: number; h: number } {
-  return compact ? { w: 108, h: 70 } : { w: SKILL_NODE_W, h: SKILL_NODE_H };
+  return compact ? { w: 124, h: 84 } : { w: SKILL_NODE_W, h: SKILL_NODE_H };
 }
 
 const MINUTE_UNITS = new Set(["分", "ふん", "min", "mins", "minute", "minutes"]);

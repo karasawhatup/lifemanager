@@ -50,7 +50,7 @@ import {
   tracks,
 } from "../tracks/session";
 import type { LongProject, Milestone, MilestoneStatus, ProjectStatus } from "../tracks/types";
-import { renderSkillTree } from "./skill-tree";
+import { bindSkillTree, renderSkillTree, resetSkillCamera, skillTreeConsumedClick } from "./skill-tree";
 
 type Dialog =
   | null
@@ -87,6 +87,7 @@ export function renderProjects(): void {
   rememberScroll();
   root.innerHTML = tracks.booting ? splash("長期プロジェクト") : page();
   restoreScroll();
+  bindSkillTree();
   document.title = view.projectId ? "長期プロジェクト" : "長期プロジェクト";
 }
 
@@ -670,6 +671,7 @@ export function bindProjects(): void {
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    if (skillTreeConsumedClick()) return;
     const el = target.closest("[data-action]");
     if (!(el instanceof Element)) return;
     void onAction(el.getAttribute("data-action") ?? "", el);
@@ -685,6 +687,7 @@ export function bindProjects(): void {
     view.dialog = null;
     view.selectedId = null;
     setTracksMenuOpen(false);
+    resetSkillCamera();
     renderProjects();
   });
   document.addEventListener("keydown", (event) => {

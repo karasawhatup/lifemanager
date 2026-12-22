@@ -246,5 +246,11 @@ test("skill tree SQL is idempotent and the projects screen shows the new frames"
   assert.match(ui, /プロジェクトにかけた合計時間/);
   assert.match(ui, /スキルツリー/);
   assert.match(ui, /timeEntry/);
-  assert.match(readFileSync("src/projects/skill-tree.ts", "utf8"), /skill-svg/);
+  const tree = readFileSync("src/projects/skill-tree.ts", "utf8");
+  assert.match(tree, /skill-svg/);
+  assert.match(tree, /<polygon /);
+  assert.match(tree, /<line class="skill-edge/);
+  assert.match(tree, /data-skill-zoom="fit"/);
+  assert.match(tree, /skill-viewport/);
+  assert.doesNotMatch(tree, / C \$\{/);
 });
