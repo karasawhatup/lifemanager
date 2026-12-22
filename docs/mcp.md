@@ -140,7 +140,9 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 
 習慣の `preset` は画面の初期値だけです。`project_id` を付けると、その習慣の記録が長期プロジェクトの目標に合計されます。記録の行には `habit_id` か `project_id` のどちらか一方を付けます。複数行を一度に足したときは、`undo_last_change` が末尾の1行だけ戻します。読むだけのトークンでは、追加も更新も削除も戻せません。
 
-このツールを使う前に、[`supabase/life_tracks.sql`](../supabase/life_tracks.sql) を SQL Editor で一度 Run します。表が無いと、ツールは「表がまだありません」と返します。スキルツリーの深い枝と前提には、続けて [`supabase/project_skill_tree.sql`](../supabase/project_skill_tree.sql) を Run します。習慣の内容と目標時間には、続けて [`supabase/habit_schedule.sql`](../supabase/habit_schedule.sql) を Run します。`get_long_project` は目標、達成期間、合計時間、スキルツリーも返します。`get_habit` は内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、連続日数、合計時間、日付ごとの時間も返します。時間は `log_project_time` か `log_habit_time` で時間と分を渡すか、`log_life_entries` で `metric_name` を「作業時間」、`unit` を「分」にします。
+このツールを使う前に、[`supabase/life_tracks.sql`](../supabase/life_tracks.sql) を SQL Editor で一度 Run します。表が無いと、ツールは「表がまだありません」と返します。スキルツリーの深い枝と前提には、続けて [`supabase/project_skill_tree.sql`](../supabase/project_skill_tree.sql) を Run します。習慣の内容と目標時間には、続けて [`supabase/habit_schedule.sql`](../supabase/habit_schedule.sql) を Run します。1日に掛ける時間には、続けて [`supabase/habit_daily_minutes.sql`](../supabase/habit_daily_minutes.sql) を Run します。`get_long_project` は目標、達成期間、合計時間、スキルツリーも返します。`get_habit` は内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、1日に掛ける時間、連続日数、合計時間、日付ごとの時間も返します。時間は `log_project_time` か `log_habit_time` で時間と分を渡すか、`log_life_entries` で `metric_name` を「作業時間」、`unit` を「分」にします。
+
+予定を組むときは、先に `get_schedule_plan` を呼びます。日付か、最大7日の期間を渡します。その日の習慣（内容、1日に掛ける時間、目標、今日と今週の記録、残り）、長期プロジェクト（目標、期限、合計時間、進行中と解放の節目）、既存の予定、Todo、起床就寝、移動、BOTが読む内容、空き時間がまとまって返ります。プロンプト `plan_schedule` も同じ案内です。列がまだ無いときは、日ごとの目標があればその分数を1日の長さとして使います。
 
 設定の項目を `get_settings` で返すには、[`supabase/bot_read_items.sql`](../supabase/bot_read_items.sql) も一度 Run します。表がまだ無いときは、`settings` の数字だけを返します。項目の追加・変更・削除はアプリの設定から行います。`get_settings` では変えません。
 
@@ -149,11 +151,11 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 | グループ | ツール |
 | --- | --- |
 | Todo | `list_todos` `get_todo` `create_todo` `update_todo` `complete_todo` `delete_todo` |
-| 予定 | `list_schedule_blocks`（日付が必須）`get_schedule_block` `create_schedule_block` `update_schedule_block` `complete_schedule_block` `delete_schedule_block` |
+| 予定 | `list_schedule_blocks`（日付が必須）`get_schedule_block` `create_schedule_block` `update_schedule_block` `complete_schedule_block` `delete_schedule_block` `get_schedule_plan`（習慣と長期プロジェクトを含む見取り図） |
 | やりたいこと | `list_wishes` `get_wish` `create_wish` `update_wish` `complete_wish` `delete_wish` |
 | 長期プロジェクト | `list_long_projects` `get_long_project` `create_long_project` `update_long_project` `delete_long_project` |
 | 節目 | `list_milestones` `create_milestone` `update_milestone` `delete_milestone` `log_project_time` |
-| 習慣 | `list_habits` `get_habit` `create_habit` `update_habit` `delete_habit` `log_habit_time` |
+| 習慣 | `list_habits` `get_habit` `create_habit` `update_habit` `delete_habit` `log_habit_time`（`daily_minutes` は1日に掛ける時間） |
 | 記録 | `list_life_entries` `log_life_entries` `update_life_entry` `delete_life_entry` |
 | 起床・就寝 | `list_wake_sleep` `get_wake_sleep` `log_wake_sleep` `update_wake_sleep` `delete_wake_sleep` |
 | 変更要望 | `list_change_requests` `get_change_request` `reply_change_request` |

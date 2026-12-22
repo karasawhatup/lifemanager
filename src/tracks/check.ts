@@ -76,6 +76,13 @@ export function checkHabit(input: HabitInput): HabitInput {
       throw new Error(cadence === "week" ? "週の目標は168時間までです" : "1日の目標は24時間までです");
     }
   }
+  let daily = input.daily_minutes;
+  if (daily != null) {
+    daily = Math.round(daily);
+    if (!Number.isFinite(daily) || daily < 0) throw new Error("1日に掛ける時間を確認してください");
+    if (daily === 0) daily = null;
+    else if (daily > 1440) throw new Error("1日に掛ける時間は24時間までです");
+  }
   return {
     ...input,
     title,
@@ -84,6 +91,7 @@ export function checkHabit(input: HabitInput): HabitInput {
     content,
     target_minutes: target,
     target_cadence: cadence,
+    daily_minutes: daily ?? null,
     project_id: input.project_id || null,
     tags: checkTags(input.tags),
     view_id: checkViewId(input.view_id),

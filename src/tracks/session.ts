@@ -28,6 +28,7 @@ export const tracks = {
   email: null as string | null,
   schemaMissing: false,
   habitExtrasMissing: false,
+  habitDailyMissing: false,
   loadError: null as string | null,
   authNotice: null as string | null,
   authMode: "login" as "login" | "signup",
@@ -96,6 +97,7 @@ async function loadLive(): Promise<void> {
   }
   tracks.schemaMissing = false;
   tracks.habitExtrasMissing = Boolean(loaded.extrasMissing);
+  tracks.habitDailyMissing = Boolean(loaded.dailyMinutesMissing);
   tracks.loadError = null;
   apply(loaded.data);
 }

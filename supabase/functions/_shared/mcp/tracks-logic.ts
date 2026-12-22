@@ -75,6 +75,7 @@ export type HabitLike = {
   content?: string | null;
   target_minutes?: number | null;
   target_cadence?: string | null;
+  daily_minutes?: number | null;
 };
 
 export type ProjectLike = {
@@ -483,6 +484,35 @@ export function periodMinutes(habitId: string, logs: LogLike[], today: string, c
 export function targetTimeLabel(minutes: number | null | undefined, cadence: string | null | undefined): string {
   if (minutes == null || !(minutes > 0)) return "目標時間はまだありません";
   return `${cadenceOf(cadence) === "week" ? "週ごと" : "日ごと"} ${formatDuration(minutes)}`;
+}
+
+export type DailyMinutesSource = "set" | "daily_target" | "none";
+
+export function dailyMinutesOf(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(1440, n);
+}
+
+export function resolveDailyMinutes(habit: Pick<HabitLike, "daily_minutes" | "target_minutes" | "target_cadence">): {
+  minutes: number | null;
+  source: DailyMinutesSource;
+} {
+  const set = dailyMinutesOf(habit.daily_minutes);
+  if (set != null) return { minutes: set, source: "set" };
+  if (cadenceOf(habit.target_cadence) === "day") {
+    const target = dailyMinutesOf(habit.target_minutes);
+    if (target != null) return { minutes: target, source: "daily_target" };
+  }
+  return { minutes: null, source: "none" };
+}
+
+export function dailyTimeLabel(habit: Pick<HabitLike, "daily_minutes" | "target_minutes" | "target_cadence">): string {
+  const resolved = resolveDailyMinutes(habit);
+  if (resolved.minutes == null) return "1日に掛ける時間はまだありません";
+  if (resolved.source === "daily_target") return `1日 ${formatDuration(resolved.minutes)}（日ごとの目標）`;
+  return `1日 ${formatDuration(resolved.minutes)}`;
 }
 
 export type HabitStats = {

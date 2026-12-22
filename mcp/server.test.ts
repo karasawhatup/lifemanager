@@ -159,6 +159,7 @@ test("initialize, tools/list, and tools/call", async () => {
     "complete_todo",
     "delete_todo",
     "list_schedule_blocks",
+    "get_schedule_plan",
     "create_schedule_block",
     "complete_schedule_block",
     "delete_schedule_block",
@@ -820,6 +821,161 @@ test("habit tools keep content, weekdays, target time, streak, and date logs", a
   assert.equal(next.every_day, false);
   assert.equal(next.target_cadence, "week");
   assert.equal(next.content, "長文を増やす");
+});
+
+test("habit tools keep daily minutes and get_schedule_plan gathers habits and projects", async () => {
+  const db = memory();
+  await seed(db, TOKEN, "write");
+  await db.insert("settings", {
+    owner_id: OWNER,
+    display_name: "テスト",
+    timezone: "Asia/Tokyo",
+    buffer_minutes_per_day: 120,
+    prep_minutes: 40,
+    english_minutes_per_day: 60,
+    meal_minutes: 40,
+    bath_minutes: 30,
+    laundry_interval_days: 3,
+    day_length_hours: 16,
+  });
+  await db.insert("bot_read_items", {
+    owner_id: OWNER,
+    title: "予定の組み方",
+    value: "習慣と長期プロジェクトを空き時間へ置く",
+    unit: null,
+    notes: null,
+    builtin_key: null,
+    sort_order: 80,
+  });
+  const project = await call(db, "tools/call", {
+    name: "create_long_project",
+    arguments: { title: "TOEIC", goal: "800点", end_date: "2027-03-01" },
+  });
+  const projectId = (JSON.parse(project.body.result?.content?.[0]?.text ?? "{}") as { id: string }).id;
+  const root = await call(db, "tools/call", {
+    name: "create_milestone",
+    arguments: { project_id: projectId, title: "基礎", progress: 100 },
+  });
+  const rootId = (JSON.parse(root.body.result?.content?.[0]?.text ?? "{}") as { id: string }).id;
+  await call(db, "tools/call", { name: "update_milestone", arguments: { id: rootId, status: "done" } });
+  await call(db, "tools/call", {
+    name: "create_milestone",
+    arguments: { project_id: projectId, parent_id: rootId, title: "単語帳", progress: 40 },
+  });
+  const created = await call(db, "tools/call", {
+    name: "create_habit",
+    arguments: {
+      title: "英語",
+      content: "単語と長文",
+      every_day: true,
+      target_cadence: "week",
+      target_minutes: 300,
+      daily_hours: 1,
+      daily_minutes: 0,
+      project_id: projectId,
+    },
+  });
+  assert.equal(created.body.result?.isError, undefined);
+  const habit = JSON.parse(created.body.result?.content?.[0]?.text ?? "{}") as {
+    id: string;
+    daily_minutes: number;
+    daily_label: string;
+    target_minutes: number;
+  };
+  assert.equal(habit.daily_minutes, 60);
+  assert.equal(habit.target_minutes, 300);
+  assert.match(habit.daily_label, /1日 1時間/);
+  await call(db, "tools/call", {
+    name: "log_habit_time",
+    arguments: { habit_id: habit.id, date: "2026-11-26", hours: 0, minutes: 20 },
+  });
+  await db.insert("schedule_blocks", {
+    owner_id: OWNER,
+    date: "2026-11-26",
+    start_time: "09:00:00",
+    end_time: "10:30:00",
+    title: "授業",
+    category: "class",
+    status: "planned",
+  });
+  await db.insert("todos", {
+    owner_id: OWNER,
+    title: "課題",
+    rank: "A",
+    status: "open",
+  });
+  const plan = await call(db, "tools/call", { name: "get_schedule_plan", arguments: { date: "2026-11-26" } });
+  assert.equal(plan.body.result?.isError, undefined);
+  const view = JSON.parse(plan.body.result?.content?.[0]?.text ?? "{}") as {
+    days: {
+      date: string;
+      habits: { title: string; daily_minutes: number; remaining_session_minutes: number; linked_project: { title: string } | null }[];
+      schedule_blocks: { title: string }[];
+      free_slots: { start: string; end: string }[];
+    }[];
+    long_projects: { title: string; goal: string; target_date: string; next_milestones: { title: string; planning_state: string }[] }[];
+    todos: { title: string }[];
+    bot_read_items: { title: string }[];
+  };
+  assert.equal(view.days[0]?.date, "2026-11-26");
+  assert.equal(view.days[0]?.habits[0]?.title, "英語");
+  assert.equal(view.days[0]?.habits[0]?.daily_minutes, 60);
+  assert.equal(view.days[0]?.habits[0]?.remaining_session_minutes, 40);
+  assert.equal(view.days[0]?.habits[0]?.linked_project?.title, "TOEIC");
+  assert.equal(view.days[0]?.schedule_blocks[0]?.title, "授業");
+  assert.ok((view.days[0]?.free_slots.length ?? 0) > 0);
+  assert.equal(view.long_projects[0]?.title, "TOEIC");
+  assert.equal(view.long_projects[0]?.goal, "800点");
+  assert.equal(view.long_projects[0]?.target_date, "2027-03-01");
+  assert.equal(view.long_projects[0]?.next_milestones[0]?.title, "単語帳");
+  assert.equal(view.long_projects[0]?.next_milestones[0]?.planning_state, "in_progress");
+  assert.equal(view.todos[0]?.title, "課題");
+  assert.equal(view.bot_read_items.some((item) => item.title === "予定の組み方"), true);
+
+  const prompts = await call(db, "prompts/list", {});
+  assert.equal((prompts.body.result as { prompts?: { name: string }[] }).prompts?.[0]?.name, "plan_schedule");
+  const prompt = await call(db, "prompts/get", { name: "plan_schedule", arguments: { date: "2026-11-26" } });
+  assert.match(JSON.stringify(prompt.body.result), /get_schedule_plan/);
+});
+
+test("habit writes fall back when daily_minutes is missing", async () => {
+  const db = memory();
+  await seed(db, TOKEN, "write");
+  const originalInsert = db.insert.bind(db);
+  const originalUpdate = db.update.bind(db);
+  db.insert = async (table, row) => {
+    if (table === "habit_tasks" && "daily_minutes" in row) {
+      throw new Error("Could not find the 'daily_minutes' column of 'habit_tasks' in the schema cache");
+    }
+    return originalInsert(table, row);
+  };
+  db.update = async (table, filters, patch) => {
+    if (table === "habit_tasks" && "daily_minutes" in patch) {
+      throw new Error("Could not find the 'daily_minutes' column of 'habit_tasks' in the schema cache");
+    }
+    return originalUpdate(table, filters, patch);
+  };
+  const created = await call(db, "tools/call", {
+    name: "create_habit",
+    arguments: { title: "英語", every_day: true, target_cadence: "day", target_minutes: 60, daily_minutes: 45 },
+  });
+  assert.equal(created.body.result?.isError, undefined);
+  const habit = JSON.parse(created.body.result?.content?.[0]?.text ?? "{}") as { id: string; daily_minutes: number | null; target_minutes: number };
+  assert.equal(habit.target_minutes, 60);
+  const stored = (await db.select("habit_tasks"))[0];
+  assert.equal("daily_minutes" in (stored ?? {}), false);
+  const updated = await call(db, "tools/call", {
+    name: "update_habit",
+    arguments: { id: habit.id, daily_minutes: 30, content: "長文" },
+  });
+  assert.equal(updated.body.result?.isError, undefined);
+  const plan = await call(db, "tools/call", { name: "get_schedule_plan", arguments: { date: "2026-11-26" } });
+  assert.equal(plan.body.result?.isError, undefined);
+  const view = JSON.parse(plan.body.result?.content?.[0]?.text ?? "{}") as {
+    days: { habits: { daily_minutes: number | null; daily_minutes_source: string }[] }[];
+  };
+  assert.equal(view.days[0]?.habits[0]?.daily_minutes, 60);
+  assert.equal(view.days[0]?.habits[0]?.daily_minutes_source, "daily_target");
 });
 
 test("daily MCP limit returns 429", async () => {

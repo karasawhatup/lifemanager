@@ -17,12 +17,14 @@ import {
   addDays,
   cadenceOf,
   checkedDates,
+  dailyTimeLabel,
   habitStats,
   isEveryDay,
   layoutSkillTree,
   normalizeWeekdays,
   projectProgress,
   projectTimeSpent,
+  resolveDailyMinutes,
   scheduleLabel,
   targetTimeLabel,
   timeEntry,
@@ -76,6 +78,12 @@ const targetMinutesProp = {
   description: "目標の分数。target_hours があるときは余りの分。消すときは null / Target minutes. With target_hours, this is the remainder. null clears the target",
 };
 const everyDayProp = { type: "boolean", description: "true なら毎日。weekdays より優先 / true means every day and overrides weekdays" };
+const dailyMinutesProp = {
+  type: ["integer", "null"],
+  minimum: 0,
+  maximum: 1440,
+  description: "1日に掛ける時間。予定に置く1回分の分数。daily_hours があるときは余りの分。消すときは null / Minutes to spend on a scheduled day. With daily_hours, this is the remainder. null clears it",
+};
 
 const entryShape = {
   type: "object",
@@ -221,6 +229,10 @@ function asHabit(row: Row): HabitLike {
     content: typeof row.content === "string" ? row.content : "",
     target_minutes: target != null && target > 0 ? Math.round(target) : null,
     target_cadence: cadenceOf(typeof row.target_cadence === "string" ? row.target_cadence : null),
+    daily_minutes: (() => {
+      const daily = numOrNull(row.daily_minutes);
+      return daily != null && daily > 0 ? Math.round(daily) : null;
+    })(),
   };
 }
 
@@ -235,6 +247,9 @@ function habitSummary(row: Row): Record<string, unknown> {
     target_minutes: habit.target_minutes ?? null,
     target_cadence: habit.target_cadence ?? "day",
     target_label: targetTimeLabel(habit.target_minutes, habit.target_cadence),
+    daily_minutes: habit.daily_minutes ?? null,
+    daily_minutes_resolved: resolveDailyMinutes(habit).minutes,
+    daily_label: dailyTimeLabel(habit),
   };
 }
 
@@ -273,12 +288,79 @@ function habitExtras(payload: Row): Row {
   delete next.content;
   delete next.target_minutes;
   delete next.target_cadence;
+  delete next.daily_minutes;
+  return next;
+}
+
+function withoutDailyMinutes(payload: Row): Row {
+  const next = { ...payload };
+  delete next.daily_minutes;
   return next;
 }
 
 function missingHabitColumn(err: unknown): boolean {
   const raw = err instanceof Error ? err.message : "";
-  return /content|target_minutes|target_cadence|schema cache|column/i.test(raw);
+  return /content|target_minutes|target_cadence|daily_minutes|schema cache|column/i.test(raw);
+}
+
+function missingDailyMinutes(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : "";
+  return /daily_minutes/i.test(raw);
+}
+
+function readDailyMinutes(args: Json, fallback: number | null): number | null {
+  if (!has(args, "daily_minutes") && !has(args, "daily_hours")) return fallback;
+  if (!has(args, "daily_hours") && args.daily_minutes === null) return null;
+  let total = 0;
+  if (has(args, "daily_hours")) {
+    const hours = args.daily_hours == null ? 0 : readNumber(args.daily_hours, "daily_hours", 0, 24);
+    const rest = has(args, "daily_minutes") && args.daily_minutes != null ? readNumber(args.daily_minutes, "daily_minutes", 0, 59) : 0;
+    total = Math.round(hours * 60 + rest);
+  } else {
+    total = Math.round(readNumber(args.daily_minutes, "daily_minutes", 0, 1440));
+  }
+  if (total <= 0) return null;
+  if (total > 1440) throw new ToolError("1日に掛ける時間は1440分までです / Daily session time is at most 1440 minutes");
+  return total;
+}
+
+async function insertHabitRow(ctx: Parameters<Tool["handle"]>[1], payload: Row): Promise<Row> {
+  try {
+    return await insertOwned(ctx, "habit_tasks", payload);
+  } catch (err) {
+    if (!missingHabitColumn(err)) throw err;
+    if (missingDailyMinutes(err) || "daily_minutes" in payload) {
+      try {
+        return await insertOwned(ctx, "habit_tasks", withoutDailyMinutes(payload));
+      } catch (retryErr) {
+        if (!missingHabitColumn(retryErr)) throw retryErr;
+      }
+    }
+    return await insertOwned(ctx, "habit_tasks", habitExtras(payload));
+  }
+}
+
+async function updateHabitRow(ctx: Parameters<Tool["handle"]>[1], id: string, patch: Row): Promise<Row> {
+  try {
+    return await updateOwned(ctx, "habit_tasks", id, patch);
+  } catch (err) {
+    if (!missingHabitColumn(err)) throw err;
+    if ("daily_minutes" in patch) {
+      const withoutDaily = withoutDailyMinutes(patch);
+      if (Object.keys(withoutDaily).length > 0) {
+        try {
+          return await updateOwned(ctx, "habit_tasks", id, withoutDaily);
+        } catch (retryErr) {
+          if (!missingHabitColumn(retryErr)) throw retryErr;
+        }
+      }
+    }
+    const legacy = habitExtras(patch);
+    if (Object.keys(legacy).length === 0) {
+      throw new ToolError("内容と目標時間、または1日に掛ける時間の列がまだありません。habit_schedule.sql と habit_daily_minutes.sql を一度実行してください / Habit schedule columns are missing. Run habit_schedule.sql and habit_daily_minutes.sql once.");
+    }
+    return await updateOwned(ctx, "habit_tasks", id, legacy);
+  }
 }
 
 function asLog(row: Row): LogLike & { id: string; group_key: string | null; memo: string | null } {
@@ -710,7 +792,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "list_habits",
-    description: "習慣を読む。内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間を含む。preset は学習・筋トレ・食事・バイト・自由の初期値で、記録の形は共通。 / List habits with content, weekdays, and daily or weekly target time. preset only chooses the form defaults.",
+    description: "習慣を読む。内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、1日に掛ける時間を含む。preset は学習・筋トレ・食事・バイト・自由の初期値で、記録の形は共通。 / List habits with content, weekdays, daily or weekly target time, and minutes to spend on a scheduled day. preset only chooses the form defaults.",
     scope: "read",
     inputSchema: schema(
       {
@@ -735,7 +817,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "get_habit",
-    description: "習慣を1件読む。内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、連続日数、合計時間、日付ごとの時間を含む。連続は、東京の日付で予定のある日に記録がある日を数える。振り返りだけでは実施にならない。 / Get one habit with content, schedule, daily or weekly target, streak, total time, and date-by-date time logs. A reflection alone does not count.",
+    description: "習慣を1件読む。内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、1日に掛ける時間、連続日数、合計時間、日付ごとの時間を含む。連続は、東京の日付で予定のある日に記録がある日を数える。振り返りだけでは実施にならない。 / Get one habit with content, schedule, daily or weekly target, minutes to spend on a scheduled day, streak, total time, and date-by-date time logs. A reflection alone does not count.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -757,6 +839,9 @@ export const trackTools: Tool[] = [
           minutes: stats.targetMinutes,
           label: stats.targetLabel,
         },
+        daily_minutes: view.daily_minutes ?? null,
+        daily_minutes_resolved: resolveDailyMinutes(view).minutes,
+        daily_label: dailyTimeLabel(view),
         checked_today: dates.has(today),
         streak: stats.streak,
         total_time: stats.totalTime,
@@ -774,7 +859,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "create_habit",
-    description: `習慣を追加する。内容、曜日または毎日、日ごとまたは週ごとの目標時間を置く。project_id を付けると、その習慣の記録が長期プロジェクトの進捗に入る。preset は画面の初期値。${MARK} / Create a habit with content, weekdays or every day, and a daily or weekly target. project_id links its records to a long project.`,
+    description: `習慣を追加する。内容、曜日または毎日、日ごとまたは週ごとの目標時間、1日に掛ける時間を置く。project_id を付けると、その習慣の記録が長期プロジェクトの進捗に入る。preset は画面の初期値。${MARK} / Create a habit with content, weekdays or every day, a daily or weekly target, and minutes to spend on a scheduled day. project_id links its records to a long project.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -786,6 +871,8 @@ export const trackTools: Tool[] = [
         target_cadence: cadenceProp,
         target_minutes: targetMinutesProp,
         target_hours: { type: ["number", "null"], minimum: 0, maximum: 168, description: "目標の時間。分は target_minutes の余り / Target hours. With hours, target_minutes is the remainder 0-59" },
+        daily_minutes: dailyMinutesProp,
+        daily_hours: { type: ["number", "null"], minimum: 0, maximum: 24, description: "1日に掛ける時間。分は daily_minutes の余り / Hours to spend on a scheduled day. With hours, daily_minutes is the remainder 0-59" },
         project_id: { type: ["string", "null"], format: "uuid" },
         tags: { type: "array", items: { type: "string" }, maxItems: 16, description: "プラグインが対象を選ぶタグ / Tags a plugin can match" },
         view_id: { type: ["string", "null"], description: "プラグインの id。null はふつうの記録 / Plugin id, or null for the generic form" },
@@ -805,6 +892,7 @@ export const trackTools: Tool[] = [
         weekdays: readHabitDays(args, [0, 1, 2, 3, 4, 5, 6]),
         target_cadence: cadence,
         target_minutes: readTargetMinutes(args, cadence, null),
+        daily_minutes: readDailyMinutes(args, null),
         project_id: projectId,
         tags: has(args, "tags") ? readTags(args.tags) : [],
         view_id: has(args, "view_id") ? readViewId(args.view_id) : null,
@@ -813,17 +901,12 @@ export const trackTools: Tool[] = [
         source: "app",
         created_by: "mcp",
       };
-      try {
-        return ok(habitSummary(await insertOwned(ctx, "habit_tasks", payload)));
-      } catch (err) {
-        if (!missingHabitColumn(err)) throw err;
-        return ok(habitSummary(await insertOwned(ctx, "habit_tasks", habitExtras(payload))));
-      }
+      return ok(habitSummary(await insertHabitRow(ctx, payload)));
     },
   },
   {
     name: "update_habit",
-    description: "習慣を更新する。内容、曜日、毎日、日ごとまたは週ごとの目標時間を変えられる。project_id を null にすると長期プロジェクトから外れる。 / Update a habit's content, weekdays, every-day flag, and daily or weekly target. null project_id unlinks it from a long project.",
+    description: "習慣を更新する。内容、曜日、毎日、日ごとまたは週ごとの目標時間、1日に掛ける時間を変えられる。project_id を null にすると長期プロジェクトから外れる。 / Update a habit's content, weekdays, every-day flag, daily or weekly target, and minutes to spend on a scheduled day. null project_id unlinks it from a long project.",
     scope: "write",
     inputSchema: schema(
       {
@@ -836,6 +919,8 @@ export const trackTools: Tool[] = [
         target_cadence: cadenceProp,
         target_minutes: targetMinutesProp,
         target_hours: { type: ["number", "null"], minimum: 0, maximum: 168 },
+        daily_minutes: dailyMinutesProp,
+        daily_hours: { type: ["number", "null"], minimum: 0, maximum: 24 },
         project_id: { type: ["string", "null"], format: "uuid" },
         tags: { type: "array", items: { type: "string" }, maxItems: 16 },
         view_id: { type: ["string", "null"] },
@@ -857,22 +942,14 @@ export const trackTools: Tool[] = [
         weekdays: has(args, "weekdays") || has(args, "every_day") ? readHabitDays(args, view.weekdays) : undefined,
         target_cadence: has(args, "target_cadence") ? cadence : undefined,
         target_minutes: has(args, "target_minutes") || has(args, "target_hours") ? readTargetMinutes(args, cadence, view.target_minutes ?? null) : undefined,
+        daily_minutes: has(args, "daily_minutes") || has(args, "daily_hours") ? readDailyMinutes(args, view.daily_minutes ?? null) : undefined,
         project_id: projectId,
         tags: has(args, "tags") ? readTags(args.tags) : undefined,
         view_id: has(args, "view_id") ? readViewId(args.view_id) : undefined,
         notes: optionalText(args, "notes", FIELD_LIMITS.notes),
         status: optionalEnum(args, "status", HABIT_STATUSES),
       });
-      try {
-        return ok(habitSummary(await updateOwned(ctx, "habit_tasks", readUuid(args), patch)));
-      } catch (err) {
-        if (!missingHabitColumn(err)) throw err;
-        const legacy = habitExtras(patch);
-        if (Object.keys(legacy).length === 0) {
-          throw new ToolError("内容と目標時間の列がまだありません。habit_schedule.sql を一度実行してください / Habit content columns are missing. Run habit_schedule.sql once.");
-        }
-        return ok(habitSummary(await updateOwned(ctx, "habit_tasks", readUuid(args), legacy)));
-      }
+      return ok(habitSummary(await updateHabitRow(ctx, readUuid(args), patch)));
     },
   },
   {

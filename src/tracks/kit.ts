@@ -95,7 +95,7 @@ function drawer(current: AppPlace): string {
   const items: { id: AppPlace; href: string; title: string; sub: string }[] = [
     { id: "schedule", href: "../", title: "予定", sub: "10分ごとの1日" },
     { id: "projects", href: "../projects/", title: "長期プロジェクト", sub: "目標、時間、スキルツリー" },
-    { id: "habits", href: "../habits/", title: "習慣", sub: "内容、曜日、目標時間、連続日数" },
+    { id: "habits", href: "../habits/", title: "習慣", sub: "内容、曜日、1日の時間、連続日数" },
     { id: "english", href: "../english/", title: ENGLISH_APP_NAME, sub: "会話、発音、表現、作文" },
   ];
   return `<nav class="drawer${menuOpen ? " open" : ""}" id="drawer" ${menuOpen ? "" : "inert"}>

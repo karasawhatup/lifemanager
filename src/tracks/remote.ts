@@ -17,7 +17,7 @@ import type {
   TrackSource,
 } from "./types";
 
-export type TrackResult<T> = { ok: true; data: T; extrasMissing?: boolean } | { ok: false; error: string; missing: boolean };
+export type TrackResult<T> = { ok: true; data: T; extrasMissing?: boolean; dailyMinutesMissing?: boolean } | { ok: false; error: string; missing: boolean };
 
 function messageOf(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
@@ -41,6 +41,9 @@ export function trackError(err: unknown): string {
   if (/long_projects_dates/i.test(raw)) return "期限は開始日以降にしてください";
   if (/project_milestones_cycle/i.test(raw)) return "輪になるつなぎ方はできません";
   if (/project_milestones_parent|project_milestones_owner/i.test(raw)) return "節目は同じプロジェクトの中に置いてください";
+  if (isMissingColumn(raw) && /daily_minutes/i.test(raw)) {
+    return "習慣の1日に掛ける時間の列がまだありません。Supabase の SQL Editor で habit_daily_minutes.sql を一度実行してください";
+  }
   if (isMissingColumn(raw) && /content|target_minutes|target_cadence/i.test(raw)) {
     return "習慣の内容と目標時間の列がまだありません。Supabase の SQL Editor で habit_schedule.sql を一度実行してください";
   }
@@ -48,6 +51,7 @@ export function trackError(err: unknown): string {
   if (/habit_tasks_weekdays/i.test(raw)) return "曜日を1つ以上選んでください";
   if (/habit_tasks_content/i.test(raw)) return "習慣の内容は2000文字までです";
   if (/habit_tasks_target_minutes|habit_tasks_target_cadence/i.test(raw)) return "目標の時間を確認してください";
+  if (/habit_tasks_daily_minutes/i.test(raw)) return "1日に掛ける時間を確認してください";
   if (/habit_tasks_project|life_logs_project|life_logs_habit|life_logs_one_subject/i.test(raw)) {
     return "記録は自分の習慣かプロジェクトのどちらかに付けてください";
   }
@@ -182,6 +186,7 @@ export function asHabit(row: Record<string, unknown>): HabitTask {
     content: typeof row.content === "string" ? row.content : "",
     target_minutes: targetMinutesOf(row.target_minutes),
     target_cadence: cadenceField(row.target_cadence),
+    daily_minutes: targetMinutesOf(row.daily_minutes),
     status: habitStatus(row.status),
     source: sourceOf(row.source),
     created_by: text(row.created_by),
@@ -224,9 +229,11 @@ export async function fetchBundle(sb: SupabaseClient): Promise<TrackResult<Track
   if (error) return fail(error);
   const habitRows = (habits.data ?? []) as Record<string, unknown>[];
   const extrasMissing = habitRows.length > 0 && habitRows.every((row) => !("content" in row) || !("target_minutes" in row) || !("target_cadence" in row));
+  const dailyMinutesMissing = habitRows.length > 0 && habitRows.every((row) => !("daily_minutes" in row));
   return {
     ok: true,
     extrasMissing,
+    dailyMinutesMissing,
     data: {
       projects: ((projects.data ?? []) as Record<string, unknown>[]).map(asProject),
       milestones: ((milestones.data ?? []) as Record<string, unknown>[]).map(asMilestone),
@@ -298,26 +305,45 @@ function withoutHabitExtras<T extends Record<string, unknown>>(input: T): T {
   delete next.content;
   delete next.target_minutes;
   delete next.target_cadence;
+  delete next.daily_minutes;
   return next;
+}
+
+function withoutDailyMinutes<T extends Record<string, unknown>>(input: T): T {
+  const next = { ...input };
+  delete next.daily_minutes;
+  return next;
+}
+
+async function writeHabit(
+  payload: Record<string, unknown>,
+  write: (row: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>,
+  input: HabitInput,
+): Promise<TrackResult<HabitTask>> {
+  const first = await write(payload);
+  if (!first.error) return { ok: true, data: asHabit(first.data as Record<string, unknown>) };
+  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
+  const withoutDaily = await write(withoutDailyMinutes(payload));
+  if (!withoutDaily.error) {
+    return { ok: true, data: asHabit({ ...(withoutDaily.data as Record<string, unknown>), ...input }) };
+  }
+  if (!isMissingColumn(messageOf(withoutDaily.error))) return fail(withoutDaily.error);
+  const retry = await write(withoutHabitExtras(payload));
+  if (retry.error) return fail(retry.error);
+  return { ok: true, data: asHabit({ ...(retry.data as Record<string, unknown>), ...input }) };
 }
 
 export async function insertHabit(sb: SupabaseClient, input: HabitInput): Promise<TrackResult<HabitTask>> {
   const payload = { ...input, ...STAMP };
-  const first = await sb.from("habit_tasks").insert(payload).select("*").single();
-  if (!first.error) return { ok: true, data: asHabit(first.data as Record<string, unknown>) };
-  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
-  const retry = await sb.from("habit_tasks").insert(withoutHabitExtras(payload)).select("*").single();
-  if (retry.error) return fail(retry.error);
-  return { ok: true, data: asHabit({ ...(retry.data as Record<string, unknown>), ...input }) };
+  return writeHabit(payload, async (row) => sb.from("habit_tasks").insert(row).select("*").single(), input);
 }
 
 export async function patchHabit(sb: SupabaseClient, id: string, input: HabitInput): Promise<TrackResult<HabitTask>> {
-  const first = await sb.from("habit_tasks").update(input).eq("id", id).select("*").single();
-  if (!first.error) return { ok: true, data: asHabit(first.data as Record<string, unknown>) };
-  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
-  const retry = await sb.from("habit_tasks").update(withoutHabitExtras(input as unknown as Record<string, unknown>)).eq("id", id).select("*").single();
-  if (retry.error) return fail(retry.error);
-  return { ok: true, data: asHabit({ ...(retry.data as Record<string, unknown>), ...input }) };
+  return writeHabit(
+    input as unknown as Record<string, unknown>,
+    async (row) => sb.from("habit_tasks").update(row).eq("id", id).select("*").single(),
+    input,
+  );
 }
 
 export async function removeHabit(sb: SupabaseClient, id: string): Promise<TrackResult<true>> {

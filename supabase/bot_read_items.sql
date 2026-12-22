@@ -244,6 +244,20 @@ begin
     select 1 from public.bot_read_items i
     where i.owner_id = p_owner and i.builtin_key = v.builtin_key
   );
+  insert into public.bot_read_items (owner_id, title, value, unit, notes, builtin_key, sort_order, source, created_by)
+  select p_owner,
+    '予定の組み方',
+    '習慣の1日に掛ける時間と、長期プロジェクトの進行中・解放済みの節目を見て、空き時間に置く',
+    null,
+    'MCP の get_schedule_plan が、その日の習慣・長期プロジェクト・予定・Todo・起床就寝をまとめて返す。',
+    null,
+    80,
+    'app',
+    'app'
+  where not exists (
+    select 1 from public.bot_read_items i
+    where i.owner_id = p_owner and i.title = '予定の組み方'
+  );
 end;
 $$;
 
@@ -262,6 +276,23 @@ drop trigger if exists trg_settings_seed_bot_read_items on public.settings;
 create trigger trg_settings_seed_bot_read_items
   after insert on public.settings
   for each row execute function public.seed_bot_read_items_on_settings();
+
+-- 予定の組み方の案内。同じ名前の行がすでにある人には足さない。内容は上書きしない。
+insert into public.bot_read_items (owner_id, title, value, unit, notes, builtin_key, sort_order, source, created_by)
+select s.owner_id,
+  '予定の組み方',
+  '習慣の1日に掛ける時間と、長期プロジェクトの進行中・解放済みの節目を見て、空き時間に置く',
+  null,
+  'MCP の get_schedule_plan が、その日の習慣・長期プロジェクト・予定・Todo・起床就寝をまとめて返す。',
+  null,
+  80,
+  'app',
+  'app'
+from public.settings s
+where not exists (
+  select 1 from public.bot_read_items i
+  where i.owner_id = s.owner_id and i.title = '予定の組み方'
+);
 
 -- すでにある設定の数字を、項目として残す。消した項目は、この SQL をもう一度 Run しても戻さない。
 insert into public.bot_read_items (owner_id, title, value, unit, builtin_key, sort_order, source, created_by)

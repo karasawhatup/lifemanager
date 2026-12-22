@@ -110,6 +110,7 @@ create table if not exists public.habit_tasks (
   content text not null default '',
   target_minutes integer,
   target_cadence text not null default 'day',
+  daily_minutes integer,
   status text not null default 'active',
   source text not null default 'app',
   created_by text,
@@ -131,6 +132,10 @@ create table if not exists public.habit_tasks (
     or (target_minutes >= 1 and target_minutes <= 10080)
   ),
   constraint habit_tasks_target_cadence check (target_cadence in ('day', 'week')),
+  constraint habit_tasks_daily_minutes check (
+    daily_minutes is null
+    or (daily_minutes >= 1 and daily_minutes <= 1440)
+  ),
   constraint habit_tasks_source check (source in ('app', 'bot'))
 );
 
@@ -169,7 +174,7 @@ create index if not exists life_logs_project_date_idx on public.life_logs (proje
 
 comment on table public.long_projects is '長期の取り組み。資格や学期の目標。目標の指標名と数値は任意。';
 comment on table public.project_milestones is '長期プロジェクトの節目。parent_id でスキルツリーの枝になる。';
-comment on table public.habit_tasks is 'くり返す習慣。内容、曜日、日ごとまたは週ごとの目標時間。preset は入力の初期値だけで、記録の形は変えない。project_id で長期プロジェクトへつなげられる。';
+comment on table public.habit_tasks is 'くり返す習慣。内容、曜日、日ごとまたは週ごとの目標時間、1日に掛ける時間。preset は入力の初期値だけで、記録の形は変えない。project_id で長期プロジェクトへつなげられる。';
 comment on table public.life_logs is 'プロジェクトと習慣の共通の記録。日付、指標名、数値、単位、メモ。学習も筋トレのセットも食事も、この形の複数行。';
 comment on column public.life_logs.group_key is '同じ記録操作で足した行を束ねる。セットや1回の学習。';
 comment on column public.life_logs.metric_name is '指標の名前。振り返り、チェックイン、科目、種目など。新しい種類は行を足すだけでよい。';
@@ -177,6 +182,7 @@ comment on column public.habit_tasks.weekdays is '0=日曜 … 6=土曜。東京
 comment on column public.habit_tasks.content is '習慣の内容。何をするか。';
 comment on column public.habit_tasks.target_minutes is '目標の分数。日ごとか週ごとかは target_cadence。空なら目標なし。';
 comment on column public.habit_tasks.target_cadence is 'day は日ごと、week は週ごと。週は東京の日曜始まり。';
+comment on column public.habit_tasks.daily_minutes is '1日に掛ける時間。予定に置く1回分の分数。空なら、日ごとの目標があればそれを使う。';
 comment on column public.habit_tasks.preset is 'study, workout, meal, work, custom。プラグインが対象を選ぶ印。入力そのものは変えない。';
 comment on column public.habit_tasks.view_id is '選んだプラグインの id。空ならふつうの記録。';
 comment on column public.habit_tasks.tags is 'プラグインが対象を選ぶタグ。記録の形ではない。';
@@ -190,6 +196,7 @@ alter table public.habit_tasks add column if not exists view_id text;
 alter table public.habit_tasks add column if not exists content text not null default '';
 alter table public.habit_tasks add column if not exists target_minutes integer;
 alter table public.habit_tasks add column if not exists target_cadence text not null default 'day';
+alter table public.habit_tasks add column if not exists daily_minutes integer;
 alter table public.project_milestones add column if not exists node_x integer;
 alter table public.project_milestones add column if not exists node_y integer;
 alter table public.project_milestones add column if not exists prereq_ids uuid[] not null default '{}';
@@ -223,6 +230,13 @@ exception when duplicate_object then null;
 end $$;
 do $$ begin
   alter table public.habit_tasks add constraint habit_tasks_target_cadence check (target_cadence in ('day', 'week'));
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  alter table public.habit_tasks add constraint habit_tasks_daily_minutes check (
+    daily_minutes is null
+    or (daily_minutes >= 1 and daily_minutes <= 1440)
+  );
 exception when duplicate_object then null;
 end $$;
 

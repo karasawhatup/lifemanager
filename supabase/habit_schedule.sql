@@ -35,6 +35,6 @@ comment on column public.habit_tasks.content is '習慣の内容。何をする�
 comment on column public.habit_tasks.target_minutes is '目標の分数。日ごとか週ごとかは target_cadence。空なら目標なし。';
 comment on column public.habit_tasks.target_cadence is 'day は日ごと、week は週ごと。週は東京の日曜始まり。';
 comment on column public.habit_tasks.weekdays is '0=日曜 … 6=土曜。東京の曜日。毎日は7つ全部。';
-comment on table public.habit_tasks is 'くり返す習慣。内容、曜日、日ごとまたは週ごとの目標時間。記録の形は life_logs のまま。';
+comment on table public.habit_tasks is 'くり返す習慣。内容、曜日、日ごとまたは週ごとの目標時間。1日に掛ける時間は habit_daily_minutes.sql。記録の形は life_logs のまま。';
 
 commit;

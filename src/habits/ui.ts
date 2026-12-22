@@ -7,6 +7,7 @@ import {
   checkedDates,
   describeEntries,
   dueHabits,
+  dailyTimeLabel,
   formatDuration,
   groupRecords,
   habitStats,
@@ -91,8 +92,13 @@ function page(): string {
 }
 
 function extrasBanner(): string {
-  if (!tracks.habitExtrasMissing) return "";
-  return `<p class="banner">内容と目標時間の列がまだありません。Supabase の SQL Editor で habit_schedule.sql を一度実行すると保存できます。曜日と記録はそのまま使えます。</p>`;
+  const extras = tracks.habitExtrasMissing
+    ? `<p class="banner">内容と目標時間の列がまだありません。Supabase の SQL Editor で habit_schedule.sql を一度実行すると保存できます。曜日と記録はそのまま使えます。</p>`
+    : "";
+  const daily = tracks.habitDailyMissing
+    ? `<p class="banner">1日に掛ける時間の列がまだありません。Supabase の SQL Editor で habit_daily_minutes.sql を一度実行すると保存できます。目標時間と曜日はそのまま使えます。</p>`
+    : "";
+  return `${extras}${daily}`;
 }
 
 function list(): string {
@@ -114,9 +120,9 @@ function list(): string {
       : "";
   const cards = ordered.map((habit) => habitCard(habit, today, uncheckedIds.has(habit.id))).join("");
   const rest = paused.length ? `<p class="kicker">休止中</p>${paused.map((habit) => habitCard(habit, today, false)).join("")}` : "";
-  const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、内容、曜日、目標時間、連続日数がここに残ります。</p>` : "";
+  const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、内容、曜日、目標時間、1日に掛ける時間、連続日数がここに残ります。</p>` : "";
   return `${banner}${extrasBanner()}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
-    <p class="supporting">習慣ごとに、内容、日ごとまたは週ごとの時間、行う曜日を置きます。記録は日付と時間で残り、連続日数と合計時間に入ります。</p>
+    <p class="supporting">習慣ごとに、内容、日ごとまたは週ごとの時間、1日に掛ける時間、行う曜日を置きます。記録は日付と時間で残り、連続日数と合計時間に入ります。</p>
     ${empty}${cards}${rest}
     ${tracks.mode === "live" ? `<button type="button" class="btn" data-action="sign-out">ログアウト</button>` : ""}`;
 }
@@ -130,7 +136,7 @@ function habitCard(habit: HabitTask, today: string, unchecked: boolean): string 
     <span class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(state)}</span>
     <strong>${esc(habit.title)}</strong>
     ${habit.content ? `<p class="meta">${esc(habit.content)}</p>` : ""}
-    <p class="meta">${esc(stats.schedule)} · ${esc(stats.targetLabel)} · 連続 ${stats.streak} 日 · ${esc(stats.totalTime.label)}${project ? ` · ${esc(project.title)}` : ""}</p>
+    <p class="meta">${esc(stats.schedule)} · ${esc(stats.targetLabel)} · ${esc(dailyTimeLabel(habit))} · 連続 ${stats.streak} 日 · ${esc(stats.totalTime.label)}${project ? ` · ${esc(project.title)}` : ""}</p>
   </button>`;
 }
 
@@ -211,8 +217,8 @@ function scheduleFrame(habit: HabitTask, stats: ReturnType<typeof habitStats>): 
     <dl class="period-grid">
       <div><dt>目標</dt><dd>${esc(stats.targetLabel)}</dd></div>
       <div><dt>単位</dt><dd>${stats.cadence === "week" ? "週ごと" : "日ごと"}</dd></div>
+      <div><dt>1日に掛ける時間</dt><dd>${esc(dailyTimeLabel(habit))}</dd></div>
       <div><dt>曜日</dt><dd>${esc(stats.everyDay ? "毎日" : stats.schedule)}</dd></div>
-      <div><dt>予定</dt><dd>${esc(scheduleLabel(habit.weekdays))}</dd></div>
     </dl>
   </section>`;
 }
@@ -267,6 +273,9 @@ function habitDialog(id: string | null): string {
   const minutes = habit?.target_minutes ?? 0;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
+  const daily = habit?.daily_minutes ?? 0;
+  const dailyHours = Math.floor(daily / 60);
+  const dailyRest = daily % 60;
   const cadence: TargetCadence = habit?.target_cadence === "week" ? "week" : "day";
   return dialogFrame(habit ? "習慣を編集" : "習慣を追加", `<form data-form="habit">
     ${textField("habit-title", "名前", habit?.title ?? "")}
@@ -282,6 +291,12 @@ function habitDialog(id: string | null): string {
       ${numberField("habit-minutes", "分", String(rest), { min: 0, max: 59, step: "1" })}
     </div>
     <p class="hint">0時間0分なら、目標時間は置きません。日ごとは24時間まで、週ごとは168時間までです。</p>
+    <p class="hint">1日に掛ける時間</p>
+    <div class="row-2">
+      ${numberField("habit-daily-hours", "時間", String(dailyHours), { min: 0, max: 24, step: "1" })}
+      ${numberField("habit-daily-minutes", "分", String(dailyRest), { min: 0, max: 59, step: "1" })}
+    </div>
+    <p class="hint" id="habit-daily-hint">${esc(dailyHint(cadence))}</p>
     <p class="hint">行う曜日。毎日か、月〜日を選びます。</p>
     ${weekdayChips(habit?.weekdays ?? [0, 1, 2, 3, 4, 5, 6])}
     ${selectField("habit-project", "長期プロジェクト", projects, habit?.project_id ?? "")}
@@ -319,6 +334,13 @@ function timeDialog(date: string): string {
     <p class="hint">1時間30分なら、時間に1、分に30。合計は分で保存され、連続日数と合計時間がすぐ変わります。</p>
     <button class="btn filled block" type="submit">記録する</button>
   </form>`);
+}
+
+function dailyHint(cadence: TargetCadence): string {
+  if (cadence === "week") {
+    return "選んだ曜日に、予定へ置く長さです。週の目標（例: 週300分）とは別に置けます。0時間0分なら、残りの週目標を残りの曜日で割った目安を使います。";
+  }
+  return "0時間0分なら、日ごとの目標と同じ長さを使います。予定に置く長さが目標と違うときだけ入れてください。";
 }
 
 function habitTarget(habit: { preset: string; tags: string[]; view_id: string | null }): PluginTarget {
@@ -393,9 +415,16 @@ async function submitHabit(): Promise<void> {
   const minutes = Number(valueOf("habit-minutes") || "0");
   if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours < 0 || minutes < 0) return toast("目標の時間を確認してください");
   if (minutes > 59) return toast("分は0から59です");
+  const dailyHours = Number(valueOf("habit-daily-hours") || "0");
+  const dailyMinutes = Number(valueOf("habit-daily-minutes") || "0");
+  if (!Number.isFinite(dailyHours) || !Number.isFinite(dailyMinutes) || dailyHours < 0 || dailyMinutes < 0) {
+    return toast("1日に掛ける時間を確認してください");
+  }
+  if (dailyMinutes > 59) return toast("分は0から59です");
   const tags = parseTags(valueOf("habit-tags"));
   const target = { kind: "habit" as const, preset, tags, viewId: null };
   const total = Math.round(hours) * 60 + Math.round(minutes);
+  const dailyTotal = Math.round(dailyHours) * 60 + Math.round(dailyMinutes);
   const error = await saveHabit(id, {
     title: valueOf("habit-title"),
     preset,
@@ -407,6 +436,7 @@ async function submitHabit(): Promise<void> {
     content: valueOf("habit-content"),
     target_minutes: total > 0 ? total : null,
     target_cadence: selectedCadence(),
+    daily_minutes: dailyTotal > 0 ? dailyTotal : null,
     status: status as HabitStatus,
   });
   if (error) return toast(error);
@@ -548,6 +578,8 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
       btn.classList.toggle("on", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
     }
+    const hint = document.getElementById("habit-daily-hint");
+    if (hint) hint.textContent = dailyHint(cadence);
     return;
   }
   if (action === "close") {
