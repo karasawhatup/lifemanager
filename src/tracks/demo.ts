@@ -15,6 +15,12 @@ function normalizeBundle(bundle: TrackBundle): TrackBundle {
   return {
     ...bundle,
     projects: bundle.projects.map((project) => ({ ...project, tags: project.tags ?? [], view_id: project.view_id ?? null })),
+    milestones: bundle.milestones.map((item) => ({
+      ...item,
+      node_x: item.node_x ?? null,
+      node_y: item.node_y ?? null,
+      prereq_ids: item.prereq_ids ?? [],
+    })),
     habits: bundle.habits.map((habit) => ({ ...habit, tags: habit.tags ?? [], view_id: habit.view_id ?? null })),
   };
 }
@@ -31,7 +37,11 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
   const habitStudy = crypto.randomUUID();
   const habitLift = crypto.randomUUID();
   const habitMeal = crypto.randomUUID();
+  const milestoneBase = crypto.randomUUID();
   const milestoneWords = crypto.randomUUID();
+  const milestoneGrammar = crypto.randomUUID();
+  const milestoneExam = crypto.randomUUID();
+  const milestoneFinal = crypto.randomUUID();
   const project: LongProject = {
     id: projectId,
     title: "TOEIC 800",
@@ -50,71 +60,41 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
     created_at: at,
     updated_at: at,
   };
+  const node = (
+    id: string,
+    parent: string | null,
+    title: string,
+    status: "open" | "done",
+    progress: number,
+    sort: number,
+    due: string | null,
+  ): Milestone => ({
+    id,
+    project_id: projectId,
+    parent_id: parent,
+    title,
+    kind: parent ? "subtask" : "milestone",
+    due_date: due,
+    status,
+    progress,
+    sort_order: sort,
+    notes: null,
+    node_x: null,
+    node_y: null,
+    prereq_ids: [],
+    source: "app",
+    created_by: "app",
+    created_at: at,
+    updated_at: at,
+  });
   const milestones: Milestone[] = [
-    {
-      id: milestoneWords,
-      project_id: projectId,
-      parent_id: null,
-      title: "単語帳を一周",
-      kind: "milestone",
-      due_date: addDays(today, 14),
-      status: "open",
-      progress: 0,
-      sort_order: 1,
-      notes: null,
-      source: "app",
-      created_by: "app",
-      created_at: at,
-      updated_at: at,
-    },
-    {
-      id: crypto.randomUUID(),
-      project_id: projectId,
-      parent_id: milestoneWords,
-      title: "1章",
-      kind: "subtask",
-      due_date: null,
-      status: "done",
-      progress: 100,
-      sort_order: 1,
-      notes: null,
-      source: "app",
-      created_by: "app",
-      created_at: at,
-      updated_at: at,
-    },
-    {
-      id: crypto.randomUUID(),
-      project_id: projectId,
-      parent_id: milestoneWords,
-      title: "2章",
-      kind: "subtask",
-      due_date: null,
-      status: "open",
-      progress: 40,
-      sort_order: 2,
-      notes: null,
-      source: "app",
-      created_by: "app",
-      created_at: at,
-      updated_at: at,
-    },
-    {
-      id: crypto.randomUUID(),
-      project_id: projectId,
-      parent_id: null,
-      title: "模試を受ける",
-      kind: "milestone",
-      due_date: addDays(today, 7),
-      status: "open",
-      progress: 0,
-      sort_order: 2,
-      notes: null,
-      source: "app",
-      created_by: "app",
-      created_at: at,
-      updated_at: at,
-    },
+    node(milestoneBase, null, "基礎を固める", "done", 100, 1, addDays(today, -2)),
+    node(milestoneWords, milestoneBase, "単語帳を一周", "open", 40, 2, addDays(today, 14)),
+    node(crypto.randomUUID(), milestoneWords, "1章", "done", 100, 3, null),
+    node(crypto.randomUUID(), milestoneWords, "2章", "open", 40, 4, null),
+    node(milestoneGrammar, milestoneBase, "文法の型", "open", 0, 5, addDays(today, 21)),
+    node(milestoneExam, null, "模試を受ける", "open", 0, 6, addDays(today, 7)),
+    node(milestoneFinal, milestoneExam, "本番", "open", 0, 7, addDays(today, 70)),
   ];
   const habits: HabitTask[] = [
     {
@@ -171,6 +151,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
     if (ago === 2) logs.push(log(habitStudy, null, day, "振り返り", null, null, "聞き取りがまだ遅い", group, at));
   }
   logs.push(log(null, projectId, addDays(today, -3), "英語", 20, "分", "模試の復習", crypto.randomUUID(), at));
+  logs.push(log(null, projectId, addDays(today, -2), "作業時間", 90, "分", "単語と文法", crypto.randomUUID(), at));
   logs.push(log(null, projectId, addDays(today, -4), "振り返り", null, null, "単語は進んだ。リスニングを増やす。", null, at));
   let liftDay = addDays(today, -1);
   for (let i = 0; i < 10 && !isScheduled([1, 3, 5], liftDay); i += 1) liftDay = addDays(liftDay, -1);

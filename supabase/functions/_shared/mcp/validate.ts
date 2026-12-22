@@ -263,6 +263,7 @@ export function humanDbError(err: unknown): string {
     [/mcp token fields are immutable|revoked tokens stay revoked/i, "取り消したトークンは戻せません / A revoked token stays revoked."],
     [/long_projects_target/i, "目標は指標名と数値をセットで入れてください / Set the target metric and value together."],
     [/long_projects_dates/i, "期限は開始日以降です / The deadline must be on or after the start date."],
+    [/project_milestones_cycle/i, "輪になるつなぎ方はできません / That link would make a cycle."],
     [/project_milestones_parent|project_milestones_owner/i, "節目は同じプロジェクトの中に置いてください / Put the milestone in the same project."],
     [/habit_tasks_project|life_logs_project|life_logs_habit|life_logs_one_subject/i, "記録は自分の習慣かプロジェクトのどちらか一方に付けてください / Attach the log to your own habit or project, not both."],
     [/schema cache|does not exist|PGRST205|Could not find the table/i, "表がまだありません。supabase の SQL を一度実行してください / A table is missing. Run the SQL once."],

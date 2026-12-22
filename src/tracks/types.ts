@@ -38,6 +38,9 @@ export type Milestone = {
   progress: number;
   sort_order: number;
   notes: string | null;
+  node_x: number | null;
+  node_y: number | null;
+  prereq_ids: string[];
   source: TrackSource;
   created_by: string | null;
   created_at: string;
@@ -106,6 +109,9 @@ export type MilestoneInput = {
   status: MilestoneStatus;
   progress: number;
   notes: string | null;
+  prereq_ids?: string[];
+  node_x?: number | null;
+  node_y?: number | null;
 };
 
 export type HabitInput = {

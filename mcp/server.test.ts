@@ -184,6 +184,7 @@ test("initialize, tools/list, and tools/call", async () => {
     "create_milestone",
     "update_milestone",
     "delete_milestone",
+    "log_project_time",
     "list_habits",
     "get_habit",
     "create_habit",

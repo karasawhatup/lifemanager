@@ -76,6 +76,9 @@ create table if not exists public.project_milestones (
   progress integer not null default 0,
   sort_order integer not null default 0,
   notes text,
+  node_x integer,
+  node_y integer,
+  prereq_ids uuid[] not null default '{}',
   source text not null default 'app',
   created_by text,
   created_at timestamptz not null default now(),
@@ -85,8 +88,7 @@ create table if not exists public.project_milestones (
   constraint project_milestones_status check (status in ('open', 'done')),
   constraint project_milestones_progress check (progress between 0 and 100),
   constraint project_milestones_parent_kind check (
-    (parent_id is null and kind = 'milestone')
-    or (parent_id is not null and kind = 'subtask')
+    parent_id is null or parent_id <> id
   ),
   constraint project_milestones_notes check (notes is null or char_length(notes) <= 4000),
   constraint project_milestones_source check (source in ('app', 'bot'))
@@ -157,7 +159,7 @@ create index if not exists life_logs_habit_date_idx on public.life_logs (habit_i
 create index if not exists life_logs_project_date_idx on public.life_logs (project_id, logged_on desc);
 
 comment on table public.long_projects is '長期の取り組み。資格や学期の目標。目標の指標名と数値は任意。';
-comment on table public.project_milestones is '節目とサブタスク。parent_id がある行がサブタスク。';
+comment on table public.project_milestones is '長期プロジェクトの節目。parent_id でスキルツリーの枝になる。';
 comment on table public.habit_tasks is 'くり返す習慣。preset は入力の初期値だけで、記録の形は変えない。project_id で長期プロジェクトへつなげられる。';
 comment on table public.life_logs is 'プロジェクトと習慣の共通の記録。日付、指標名、数値、単位、メモ。学習も筋トレのセットも食事も、この形の複数行。';
 comment on column public.life_logs.group_key is '同じ記録操作で足した行を束ねる。セットや1回の学習。';
@@ -173,6 +175,9 @@ alter table public.long_projects add column if not exists tags text[] not null d
 alter table public.long_projects add column if not exists view_id text;
 alter table public.habit_tasks add column if not exists tags text[] not null default '{}';
 alter table public.habit_tasks add column if not exists view_id text;
+alter table public.project_milestones add column if not exists node_x integer;
+alter table public.project_milestones add column if not exists node_y integer;
+alter table public.project_milestones add column if not exists prereq_ids uuid[] not null default '{}';
 
 do $$ begin
   alter table public.long_projects add constraint long_projects_tags check (cardinality(tags) <= 16);
@@ -199,7 +204,6 @@ as $$
 declare
   parent_owner uuid;
   parent_project uuid;
-  parent_kind text;
 begin
   if tg_table_name = 'project_milestones' then
     select owner_id into parent_owner from public.long_projects where id = new.project_id;
@@ -207,14 +211,16 @@ begin
       raise exception 'project_milestones_owner';
     end if;
     if new.parent_id is not null then
-      select project_id, owner_id, kind
-        into parent_project, parent_owner, parent_kind
+      if new.parent_id = new.id then
+        raise exception 'project_milestones_parent';
+      end if;
+      select project_id, owner_id
+        into parent_project, parent_owner
       from public.project_milestones
       where id = new.parent_id;
       if parent_project is null
         or parent_project is distinct from new.project_id
-        or parent_owner is distinct from new.owner_id
-        or parent_kind is distinct from 'milestone' then
+        or parent_owner is distinct from new.owner_id then
         raise exception 'project_milestones_parent';
       end if;
     end if;

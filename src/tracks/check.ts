@@ -94,11 +94,22 @@ export function checkMilestone(input: MilestoneInput): MilestoneInput {
   if (title.length < 1 || title.length > 160) throw new Error("名前は1〜160文字にしてください");
   const due = dateOrNull(input.due_date, "期限");
   const progress = Math.min(100, Math.max(0, Math.round(input.progress)));
-  if (input.kind === "subtask" && !input.parent_id) throw new Error("サブタスクには親の節目が必要です");
-  if (input.kind === "milestone" && input.parent_id) throw new Error("節目に親は付けられません");
   const notes = input.notes ? clean(input.notes) : null;
   if (notes && notes.length > FIELD_LIMITS.notes) throw new Error("メモは4000文字までです");
-  return { ...input, title, due_date: due, progress: input.status === "done" ? 100 : progress, notes };
+  const prereq = [...new Set((input.prereq_ids ?? []).map((id) => id.trim()).filter(Boolean))];
+  if (prereq.length > 8) throw new Error("前提は8個までです");
+  const kind = input.parent_id ? "subtask" : "milestone";
+  return {
+    ...input,
+    title,
+    kind,
+    due_date: due,
+    progress: input.status === "done" ? 100 : progress,
+    notes,
+    prereq_ids: prereq,
+    node_x: input.node_x ?? null,
+    node_y: input.node_y ?? null,
+  };
 }
 
 export function checkLog(input: LogInput): LogInput {

@@ -28,6 +28,10 @@ export function isMissingTable(raw: string): boolean {
   return /schema cache|does not exist|PGRST205|Could not find the table/i.test(raw);
 }
 
+export function isMissingColumn(raw: string): boolean {
+  return /Could not find the .* column|column .* does not exist|PGRST204/i.test(raw);
+}
+
 export function trackError(err: unknown): string {
   const raw = messageOf(err);
   if (isMissingTable(raw)) {
@@ -35,7 +39,9 @@ export function trackError(err: unknown): string {
   }
   if (/long_projects_target/i.test(raw)) return "目標は指標名と数値をセットで入れてください";
   if (/long_projects_dates/i.test(raw)) return "期限は開始日以降にしてください";
+  if (/project_milestones_cycle/i.test(raw)) return "輪になるつなぎ方はできません";
   if (/project_milestones_parent|project_milestones_owner/i.test(raw)) return "節目は同じプロジェクトの中に置いてください";
+  if (isMissingColumn(raw)) return "スキルツリーの新しい列がまだありません。Supabase の SQL Editor で project_skill_tree.sql を一度実行してください";
   if (/habit_tasks_weekdays/i.test(raw)) return "曜日を1つ以上選んでください";
   if (/habit_tasks_project|life_logs_project|life_logs_habit|life_logs_one_subject/i.test(raw)) {
     return "記録は自分の習慣かプロジェクトのどちらかに付けてください";
@@ -93,6 +99,17 @@ function itemStatus(value: unknown): MilestoneStatus {
   return value === "done" ? "done" : "open";
 }
 
+function idsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((id) => String(id)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 8);
+}
+
+function intOrNull(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+
 export function asProject(row: Record<string, unknown>): LongProject {
   return {
     id: String(row.id),
@@ -126,6 +143,9 @@ export function asMilestone(row: Record<string, unknown>): Milestone {
     progress: Math.min(100, Math.max(0, Math.round(Number(row.progress ?? 0)))),
     sort_order: Number(row.sort_order ?? 0),
     notes: text(row.notes),
+    node_x: intOrNull(row.node_x),
+    node_y: intOrNull(row.node_y),
+    prereq_ids: idsOf(row.prereq_ids),
     source: sourceOf(row.source),
     created_by: text(row.created_by),
     created_at: String(row.created_at ?? ""),
@@ -215,20 +235,35 @@ export async function removeProject(sb: SupabaseClient, id: string): Promise<Tra
   return { ok: true, data: true };
 }
 
+function withoutTreeMeta<T extends Record<string, unknown>>(input: T): T {
+  const next = { ...input };
+  delete next.node_x;
+  delete next.node_y;
+  delete next.prereq_ids;
+  return next;
+}
+
 export async function insertMilestone(sb: SupabaseClient, input: MilestoneInput & { sort_order: number }): Promise<TrackResult<Milestone>> {
-  const { data, error } = await sb.from("project_milestones").insert({ ...input, ...STAMP }).select("*").single();
-  if (error) return fail(error);
-  return { ok: true, data: asMilestone(data as Record<string, unknown>) };
+  const payload = { ...input, ...STAMP };
+  const first = await sb.from("project_milestones").insert(payload).select("*").single();
+  if (!first.error) return { ok: true, data: asMilestone(first.data as Record<string, unknown>) };
+  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
+  const retry = await sb.from("project_milestones").insert(withoutTreeMeta(payload)).select("*").single();
+  if (retry.error) return fail(retry.error);
+  return { ok: true, data: asMilestone(retry.data as Record<string, unknown>) };
 }
 
 export async function patchMilestone(
   sb: SupabaseClient,
   id: string,
-  input: Partial<Pick<Milestone, "title" | "due_date" | "status" | "progress" | "notes">>,
+  input: Partial<Pick<Milestone, "title" | "due_date" | "status" | "progress" | "notes" | "parent_id" | "kind" | "prereq_ids" | "node_x" | "node_y">>,
 ): Promise<TrackResult<Milestone>> {
-  const { data, error } = await sb.from("project_milestones").update(input).eq("id", id).select("*").single();
-  if (error) return fail(error);
-  return { ok: true, data: asMilestone(data as Record<string, unknown>) };
+  const first = await sb.from("project_milestones").update(input).eq("id", id).select("*").single();
+  if (!first.error) return { ok: true, data: asMilestone(first.data as Record<string, unknown>) };
+  if (!isMissingColumn(messageOf(first.error))) return fail(first.error);
+  const retry = await sb.from("project_milestones").update(withoutTreeMeta(input as Record<string, unknown>)).eq("id", id).select("*").single();
+  if (retry.error) return fail(retry.error);
+  return { ok: true, data: asMilestone(retry.data as Record<string, unknown>) };
 }
 
 export async function removeMilestone(sb: SupabaseClient, id: string): Promise<TrackResult<true>> {

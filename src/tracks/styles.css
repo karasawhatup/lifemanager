@@ -336,8 +336,137 @@ textarea { min-height: 96px; resize: vertical; }
 }
 .drawer-foot { margin-top: auto; color: var(--faint); font-size: 11px; letter-spacing: 0.08em; }
 
+.frame {
+  border: 1px solid var(--line-strong);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 42%),
+    rgba(255, 255, 255, 0.02);
+  padding: 14px 12px 12px;
+  margin: 0 0 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+.frame-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.frame-head .kicker { margin: 0; }
+.frame-head .btn { height: 36px; padding: 0 12px; }
+.goal-text { margin: 0 0 12px; font-size: 16px; line-height: 1.55; }
+.period-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+.period-grid div {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+}
+.period-grid dt {
+  margin: 0 0 4px;
+  font-family: Outfit, sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--faint);
+}
+.period-grid dd { margin: 0; font-size: 14px; }
+.time-total {
+  margin: 0 0 6px;
+  font-family: Outfit, "Hiragino Sans", sans-serif;
+  font-size: 32px;
+  letter-spacing: 0.04em;
+  text-shadow: var(--glow);
+}
+.reach { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.skill-scroll {
+  overflow: auto;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+  margin: 0 0 8px;
+}
+.skill-svg { display: block; min-width: 100%; }
+.skill-edge {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 1.4;
+}
+.skill-edge.prereq { stroke-dasharray: 4 4; }
+.skill-edge.lit {
+  stroke: rgba(231, 240, 255, 0.9);
+  filter: drop-shadow(0 0 6px rgba(198, 216, 255, 0.55));
+}
+.skill-node { cursor: pointer; }
+.skill-node rect {
+  fill: #0b0c10;
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1.2;
+}
+.skill-node text { font-size: 11px; fill: var(--muted); }
+.skill-node .skill-title { font-size: 13px; fill: var(--text); font-weight: 600; }
+.skill-node.done rect {
+  fill: #f3f5f8;
+  stroke: #f3f5f8;
+  filter: drop-shadow(0 0 10px rgba(198, 216, 255, 0.45));
+}
+.skill-node.done text { fill: #121318; }
+.skill-node.current rect {
+  stroke: #f4f7ff;
+  stroke-width: 1.8;
+  filter: drop-shadow(0 0 12px rgba(198, 216, 255, 0.7));
+}
+.skill-node.current text { fill: #f4f7ff; }
+.skill-node.open rect { stroke: rgba(255, 255, 255, 0.55); }
+.skill-node.locked rect {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-dasharray: 3 3;
+  fill: #08090c;
+}
+.skill-node.locked text { fill: #6d727c; }
+.skill-node.selected rect { stroke-width: 2.2; }
+.skill-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+  color: var(--faint);
+  font-size: 12px;
+}
+.skill-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  vertical-align: middle;
+}
+.skill-dot.done { background: #f3f5f8; }
+.skill-dot.current { box-shadow: var(--glow); background: transparent; border-color: #f4f7ff; }
+.skill-dot.locked { border-style: dashed; }
+.node-panel {
+  border: 1px solid var(--line);
+  padding: 12px;
+  margin-top: 4px;
+}
+.node-panel.current { box-shadow: var(--glow); border-color: rgba(231, 240, 255, 0.45); }
+.node-panel h3 { margin: 0 0 6px; font-size: 16px; }
+.check-list { display: grid; gap: 8px; margin: 0 0 12px; }
+.check-line { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.check-line input { width: auto; }
+
 @media (min-width: 520px) {
   #app { border-left: 1px solid rgba(255, 255, 255, 0.06); border-right: 1px solid rgba(255, 255, 255, 0.06); }
+}
+@media (min-width: 860px) {
+  body.projects-app #app { width: min(920px, 100%); }
+  .period-grid { grid-template-columns: repeat(4, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .drawer { transition: none; }
