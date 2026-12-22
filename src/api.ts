@@ -722,6 +722,9 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
         tags: [],
         view_id: null,
         notes,
+        content: (wish.notes ?? "").slice(0, 2000),
+        target_minutes: null,
+        target_cadence: "day",
         status: "active",
         source: "app",
         created_by: "app",
@@ -761,6 +764,9 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
             tags: [],
             view_id: null,
             notes,
+            content: (wish.notes ?? "").slice(0, 2000),
+            target_minutes: null,
+            target_cadence: "day",
             status: "active",
           })
         : await insertProject(supabase, {

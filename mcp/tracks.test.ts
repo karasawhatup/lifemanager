@@ -9,14 +9,21 @@ import {
   describeEntries,
   dueHabits,
   formatDuration,
+  habitDateLogs,
+  habitStats,
+  habitTimeSpent,
   homeSummary,
+  isEveryDay,
   isScheduled,
   layoutSkillTree,
   milestonePercent,
   minutesFromLog,
+  periodMinutes,
   projectProgress,
   projectTimeSpent,
   scheduleLabel,
+  targetTimeLabel,
+  weekStartSunday,
   skillNodeState,
   timeEntry,
   wouldCycle,
@@ -232,6 +239,72 @@ test("skill tree locks children until the parent is done and rejects cycles", ()
   assert.ok(tree.edges.some((edge) => edge.from === "root" && edge.to === "mid"));
   assert.ok(tree.currentIds.includes("mid"));
   assert.equal(milestonePercent(items) != null, true);
+});
+
+test("habit time totals, weekday plans, and date logs stay on Tokyo days", () => {
+  assert.equal(isEveryDay([0, 1, 2, 3, 4, 5, 6]), true);
+  assert.equal(isEveryDay([1, 3, 5]), false);
+  assert.equal(scheduleLabel([0, 1, 2, 3, 4, 5, 6]), "毎日");
+  assert.equal(weekStartSunday(today), "2026-12-13");
+  const habit = {
+    id: "study",
+    title: "英語",
+    status: "active",
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    project_id: null,
+    content: "単語",
+    target_minutes: 60,
+    target_cadence: "day",
+  };
+  const logs: LogLike[] = [
+    { logged_on: today, habit_id: "study", project_id: null, metric_name: "英語", value: 40, unit: "分" },
+    { logged_on: today, habit_id: "study", project_id: null, metric_name: "作業時間", value: 20, unit: "分" },
+    { logged_on: addDays(today, -1), habit_id: "study", project_id: null, metric_name: "英語", value: 1, unit: "時間" },
+    { logged_on: addDays(today, -1), habit_id: "study", project_id: null, metric_name: "振り返り", value: null, unit: null },
+    { logged_on: today, habit_id: "other", project_id: null, metric_name: "英語", value: 90, unit: "分" },
+  ];
+  const spent = habitTimeSpent("study", logs);
+  assert.equal(spent.minutes, 120);
+  assert.equal(spent.label, "2時間");
+  const days = habitDateLogs("study", logs);
+  assert.equal(days[0]?.date, today);
+  assert.equal(days[0]?.minutes, 60);
+  assert.equal(days[0]?.label, "1時間");
+  assert.equal(days[1]?.minutes, 60);
+  assert.equal(periodMinutes("study", logs, today, "day"), 60);
+  assert.equal(periodMinutes("study", logs, today, "week"), 120);
+  assert.equal(targetTimeLabel(90, "week"), "週ごと 1時間 30分");
+  const stats = habitStats(habit, logs, today);
+  assert.equal(stats.streak, 2);
+  assert.equal(stats.totalTime.minutes, 120);
+  assert.equal(stats.targetPercent, 100);
+  assert.equal(stats.everyDay, true);
+  const lift = habitStats({ ...habit, id: "lift", weekdays: [1, 3, 5], target_cadence: "week", target_minutes: 90 }, logs, today);
+  assert.equal(lift.schedule, "月・水・金");
+  assert.equal(lift.everyDay, false);
+});
+
+test("habit schedule SQL is idempotent and the habits screen shows the new frames", () => {
+  const sql = readFileSync("supabase/habit_schedule.sql", "utf8");
+  assert.match(sql, /add column if not exists content/);
+  assert.match(sql, /add column if not exists target_minutes/);
+  assert.match(sql, /add column if not exists target_cadence/);
+  assert.match(sql, /habit_tasks_target_cadence check \(target_cadence in \('day', 'week'\)\)/);
+  assert.doesNotMatch(sql, /service_role\s*=/);
+  assert.doesNotMatch(sql, /eyJ/);
+  const tracksSql = readFileSync("supabase/life_tracks.sql", "utf8");
+  assert.match(tracksSql, /content text not null default ''/);
+  assert.match(tracksSql, /target_cadence text not null default 'day'/);
+  const ui = readFileSync("src/habits/ui.ts", "utf8");
+  assert.match(ui, /習慣の内容/);
+  assert.match(ui, /かける時間 · 行う曜日/);
+  assert.match(ui, /連続日数 · 合計時間/);
+  assert.match(ui, /何日に何時間行ったか/);
+  assert.match(ui, /日ごと/);
+  assert.match(ui, /週ごと/);
+  assert.match(ui, /timeEntry/);
+  assert.match(readFileSync("src/tracks/kit.ts", "utf8"), /毎日/);
+  assert.match(readFileSync("src/tracks/remote.ts", "utf8"), /withoutHabitExtras/);
 });
 
 test("skill tree SQL is idempotent and the projects screen shows the new frames", () => {

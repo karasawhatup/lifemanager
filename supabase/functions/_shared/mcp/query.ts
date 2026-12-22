@@ -61,6 +61,7 @@ const CLIP_KEYS = new Set([
   "feedback",
   "note",
   "notes",
+  "content",
   "memo",
   "goal",
   "body",

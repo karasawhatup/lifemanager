@@ -140,7 +140,7 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 
 習慣の `preset` は画面の初期値だけです。`project_id` を付けると、その習慣の記録が長期プロジェクトの目標に合計されます。記録の行には `habit_id` か `project_id` のどちらか一方を付けます。複数行を一度に足したときは、`undo_last_change` が末尾の1行だけ戻します。読むだけのトークンでは、追加も更新も削除も戻せません。
 
-このツールを使う前に、[`supabase/life_tracks.sql`](../supabase/life_tracks.sql) を SQL Editor で一度 Run します。表が無いと、ツールは「表がまだありません」と返します。スキルツリーの深い枝と前提には、続けて [`supabase/project_skill_tree.sql`](../supabase/project_skill_tree.sql) を Run します。`get_long_project` は目標、達成期間、合計時間、スキルツリーも返します。時間は `log_project_time` で時間と分を渡すか、`log_life_entries` で `metric_name` を「作業時間」、`unit` を「分」にします。
+このツールを使う前に、[`supabase/life_tracks.sql`](../supabase/life_tracks.sql) を SQL Editor で一度 Run します。表が無いと、ツールは「表がまだありません」と返します。スキルツリーの深い枝と前提には、続けて [`supabase/project_skill_tree.sql`](../supabase/project_skill_tree.sql) を Run します。習慣の内容と目標時間には、続けて [`supabase/habit_schedule.sql`](../supabase/habit_schedule.sql) を Run します。`get_long_project` は目標、達成期間、合計時間、スキルツリーも返します。`get_habit` は内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、連続日数、合計時間、日付ごとの時間も返します。時間は `log_project_time` か `log_habit_time` で時間と分を渡すか、`log_life_entries` で `metric_name` を「作業時間」、`unit` を「分」にします。
 
 設定の項目を `get_settings` で返すには、[`supabase/bot_read_items.sql`](../supabase/bot_read_items.sql) も一度 Run します。表がまだ無いときは、`settings` の数字だけを返します。項目の追加・変更・削除はアプリの設定から行います。`get_settings` では変えません。
 
@@ -153,7 +153,7 @@ Cursor の MCP 設定（`~/.cursor/mcp.json` か、Settings → MCP）:
 | やりたいこと | `list_wishes` `get_wish` `create_wish` `update_wish` `complete_wish` `delete_wish` |
 | 長期プロジェクト | `list_long_projects` `get_long_project` `create_long_project` `update_long_project` `delete_long_project` |
 | 節目 | `list_milestones` `create_milestone` `update_milestone` `delete_milestone` `log_project_time` |
-| 習慣 | `list_habits` `get_habit` `create_habit` `update_habit` `delete_habit` |
+| 習慣 | `list_habits` `get_habit` `create_habit` `update_habit` `delete_habit` `log_habit_time` |
 | 記録 | `list_life_entries` `log_life_entries` `update_life_entry` `delete_life_entry` |
 | 起床・就寝 | `list_wake_sleep` `get_wake_sleep` `log_wake_sleep` `update_wake_sleep` `delete_wake_sleep` |
 | 変更要望 | `list_change_requests` `get_change_request` `reply_change_request` |

@@ -5,6 +5,9 @@ export type Preset = (typeof PRESETS)[number];
 
 export const PROJECT_STATUSES = ["active", "paused", "done"] as const;
 export const HABIT_STATUSES = ["active", "paused"] as const;
+export const TARGET_CADENCES = ["day", "week"] as const;
+export type TargetCadence = (typeof TARGET_CADENCES)[number];
+export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 export const MILESTONE_KINDS = ["milestone", "subtask"] as const;
 export const MILESTONE_STATUSES = ["open", "done"] as const;
 
@@ -21,6 +24,7 @@ export const FIELD_LIMITS = {
   title: 120,
   goal: 2000,
   notes: 4000,
+  content: 2000,
   memo: 2000,
   metric: 80,
   unit: 20,
@@ -68,6 +72,9 @@ export type HabitLike = {
   status: string;
   weekdays: number[];
   project_id: string | null;
+  content?: string | null;
+  target_minutes?: number | null;
+  target_cadence?: string | null;
 };
 
 export type ProjectLike = {
@@ -107,6 +114,19 @@ export function scheduleLabel(weekdays: number[]): string {
 
 export function normalizeWeekdays(days: number[]): number[] {
   return [...new Set(days.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))].sort((a, b) => a - b);
+}
+
+export function isEveryDay(weekdays: number[]): boolean {
+  return normalizeWeekdays(weekdays).length === 7;
+}
+
+export function cadenceOf(value: string | null | undefined): TargetCadence {
+  return value === "week" ? "week" : "day";
+}
+
+/** 東京の週は日曜始まり。weekdayIndex の 0 が日曜。 */
+export function weekStartSunday(isoDate: string): string {
+  return addDays(isoDate, -weekdayIndex(isoDate));
 }
 
 /** 振り返りだけの行は、習慣を実施したことには数えない。 */
@@ -384,6 +404,118 @@ export function projectTimeSpent(input: {
     label: formatDuration(minutes),
     projectMinutes: roundQuantity(projectMinutes),
     habitMinutes: roundQuantity(habitMinutes),
+  };
+}
+
+export function habitMinutesOn(habitId: string, logs: LogLike[], date: string): number {
+  let sum = 0;
+  for (const log of logs) {
+    if (log.habit_id === habitId && log.logged_on === date) sum += minutesFromLog(log);
+  }
+  return roundQuantity(sum);
+}
+
+export function habitTimeSpent(habitId: string, logs: LogLike[]): TimeSpentView {
+  let minutes = 0;
+  for (const log of logs) {
+    if (log.habit_id !== habitId) continue;
+    minutes += minutesFromLog(log);
+  }
+  minutes = roundQuantity(minutes);
+  const whole = Math.round(minutes);
+  return {
+    minutes,
+    hours: Math.floor(whole / 60),
+    restMinutes: whole % 60,
+    label: formatDuration(minutes),
+    projectMinutes: 0,
+    habitMinutes: minutes,
+  };
+}
+
+export type HabitDateLog = {
+  date: string;
+  minutes: number;
+  hours: number;
+  restMinutes: number;
+  label: string;
+  checked: boolean;
+};
+
+export function habitDateLogs(habitId: string, logs: LogLike[]): HabitDateLog[] {
+  const dates = new Map<string, { minutes: number; checked: boolean }>();
+  for (const log of logs) {
+    if (log.habit_id !== habitId) continue;
+    const current = dates.get(log.logged_on) ?? { minutes: 0, checked: false };
+    current.minutes += minutesFromLog(log);
+    if (countsAsCheckIn(log.metric_name)) current.checked = true;
+    dates.set(log.logged_on, current);
+  }
+  return [...dates.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, row]) => {
+      const minutes = roundQuantity(row.minutes);
+      const whole = Math.round(minutes);
+      return {
+        date,
+        minutes,
+        hours: Math.floor(whole / 60),
+        restMinutes: whole % 60,
+        label: minutes > 0 ? formatDuration(minutes) : row.checked ? "記録あり" : "0分",
+        checked: row.checked,
+      };
+    });
+}
+
+export function periodMinutes(habitId: string, logs: LogLike[], today: string, cadence: TargetCadence): number {
+  if (cadence === "week") {
+    const start = weekStartSunday(today);
+    const end = addDays(start, 6);
+    let sum = 0;
+    for (const log of logs) {
+      if (log.habit_id === habitId && log.logged_on >= start && log.logged_on <= end) sum += minutesFromLog(log);
+    }
+    return roundQuantity(sum);
+  }
+  return habitMinutesOn(habitId, logs, today);
+}
+
+export function targetTimeLabel(minutes: number | null | undefined, cadence: string | null | undefined): string {
+  if (minutes == null || !(minutes > 0)) return "目標時間はまだありません";
+  return `${cadenceOf(cadence) === "week" ? "週ごと" : "日ごと"} ${formatDuration(minutes)}`;
+}
+
+export type HabitStats = {
+  streak: number;
+  totalTime: TimeSpentView;
+  dateLogs: HabitDateLog[];
+  cadence: TargetCadence;
+  targetMinutes: number | null;
+  periodMinutes: number;
+  periodLabel: string;
+  targetLabel: string;
+  targetPercent: number | null;
+  schedule: string;
+  everyDay: boolean;
+};
+
+export function habitStats(habit: HabitLike, logs: LogLike[], today: string): HabitStats {
+  const dates = checkedDates(logs, habit.id);
+  const cadence = cadenceOf(habit.target_cadence);
+  const target = habit.target_minutes != null && habit.target_minutes > 0 ? habit.target_minutes : null;
+  const spent = periodMinutes(habit.id, logs, today, cadence);
+  return {
+    streak: currentStreak(habit.weekdays, dates, today),
+    totalTime: habitTimeSpent(habit.id, logs),
+    dateLogs: habitDateLogs(habit.id, logs),
+    cadence,
+    targetMinutes: target,
+    periodMinutes: spent,
+    periodLabel: formatDuration(spent),
+    targetLabel: targetTimeLabel(target, cadence),
+    targetPercent: targetRatio(spent, target),
+    schedule: scheduleLabel(habit.weekdays),
+    everyDay: isEveryDay(habit.weekdays),
   };
 }
 

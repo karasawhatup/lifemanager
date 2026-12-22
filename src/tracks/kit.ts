@@ -53,10 +53,26 @@ export function selectField(id: string, label: string, options: { value: string;
 }
 
 export function weekdayChips(selected: number[]): string {
-  return `<div class="chips" role="group" aria-label="曜日">${DAYS.map((label, day) => {
-    const on = selected.includes(day);
-    return `<button type="button" class="chip day${on ? " on" : ""}" data-action="toggle-day" data-day="${day}" aria-pressed="${on ? "true" : "false"}">${label}</button>`;
-  }).join("")}</div>`;
+  const every = selected.length === 7;
+  return `<div class="chips" role="group" aria-label="曜日">
+    <button type="button" class="chip every${every ? " on" : ""}" data-action="toggle-everyday" aria-pressed="${every ? "true" : "false"}">毎日</button>
+    ${DAYS.map((label, day) => {
+      const on = selected.includes(day);
+      return `<button type="button" class="chip day${on ? " on" : ""}" data-action="toggle-day" data-day="${day}" aria-pressed="${on ? "true" : "false"}">${label}</button>`;
+    }).join("")}
+  </div>`;
+}
+
+export function cadenceChips(selected: "day" | "week"): string {
+  return `<div class="chips" role="group" aria-label="かける時間の単位">
+    <button type="button" class="chip cadence${selected === "day" ? " on" : ""}" data-action="set-cadence" data-cadence="day" aria-pressed="${selected === "day" ? "true" : "false"}">日ごと</button>
+    <button type="button" class="chip cadence${selected === "week" ? " on" : ""}" data-action="set-cadence" data-cadence="week" aria-pressed="${selected === "week" ? "true" : "false"}">週ごと</button>
+    <input type="hidden" id="habit-cadence" value="${selected}" />
+  </div>`;
+}
+
+export function selectedCadence(): "day" | "week" {
+  return valueOf("habit-cadence") === "week" ? "week" : "day";
 }
 
 export function selectedDays(): number[] {
@@ -79,7 +95,7 @@ function drawer(current: AppPlace): string {
   const items: { id: AppPlace; href: string; title: string; sub: string }[] = [
     { id: "schedule", href: "../", title: "予定", sub: "10分ごとの1日" },
     { id: "projects", href: "../projects/", title: "長期プロジェクト", sub: "目標、時間、スキルツリー" },
-    { id: "habits", href: "../habits/", title: "習慣", sub: "学習、筋トレ、食事、バイト" },
+    { id: "habits", href: "../habits/", title: "習慣", sub: "内容、曜日、目標時間、連続日数" },
     { id: "english", href: "../english/", title: ENGLISH_APP_NAME, sub: "会話、発音、表現、作文" },
   ];
   return `<nav class="drawer${menuOpen ? " open" : ""}" id="drawer" ${menuOpen ? "" : "inert"}>

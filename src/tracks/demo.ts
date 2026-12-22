@@ -5,7 +5,7 @@ import {
 import { todayTokyo } from "../time";
 import type { HabitTask, LifeLog, LongProject, Milestone, TrackBundle } from "./types";
 
-const KEY = "lifemanager.tracks.v2";
+const KEY = "lifemanager.tracks.v3";
 
 function stamp(iso = new Date().toISOString()): string {
   return iso;
@@ -21,7 +21,14 @@ function normalizeBundle(bundle: TrackBundle): TrackBundle {
       node_y: item.node_y ?? null,
       prereq_ids: item.prereq_ids ?? [],
     })),
-    habits: bundle.habits.map((habit) => ({ ...habit, tags: habit.tags ?? [], view_id: habit.view_id ?? null })),
+    habits: bundle.habits.map((habit) => ({
+      ...habit,
+      tags: habit.tags ?? [],
+      view_id: habit.view_id ?? null,
+      content: habit.content ?? "",
+      target_minutes: habit.target_minutes ?? null,
+      target_cadence: habit.target_cadence === "week" ? "week" : "day",
+    })),
   };
 }
 
@@ -106,6 +113,9 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       tags: [],
       view_id: "study",
       notes: null,
+      content: "単語と長文を毎日やる。聞き取りも少し入れる。",
+      target_minutes: 60,
+      target_cadence: "day",
       status: "active",
       source: "app",
       created_by: "app",
@@ -121,6 +131,9 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       tags: [],
       view_id: "workout",
       notes: null,
+      content: "ベンチプレスを中心に、上半身を鍛える。",
+      target_minutes: 90,
+      target_cadence: "week",
       status: "active",
       source: "app",
       created_by: "app",
@@ -136,6 +149,9 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       tags: [],
       view_id: null,
       notes: null,
+      content: "昼に食べたものを残す。",
+      target_minutes: null,
+      target_cadence: "day",
       status: "active",
       source: "app",
       created_by: "app",
@@ -148,6 +164,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
     const day = addDays(today, -ago);
     const group = crypto.randomUUID();
     logs.push(log(habitStudy, null, day, "英語", 40, "分", ago === 1 ? "単語と長文" : "単語", group, at));
+    if (ago === 1) logs.push(log(habitStudy, null, day, "作業時間", 20, "分", "聞き取り", crypto.randomUUID(), at));
     if (ago === 2) logs.push(log(habitStudy, null, day, "振り返り", null, null, "聞き取りがまだ遅い", group, at));
   }
   logs.push(log(null, projectId, addDays(today, -3), "英語", 20, "分", "模試の復習", crypto.randomUUID(), at));
@@ -160,6 +177,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
   logs.push(log(habitLift, null, liftDay, "ベンチプレス", 40, "kg", "セット1", liftGroup, at));
   logs.push(log(habitLift, null, liftDay, "ベンチプレス", 8, "回", "セット2", liftGroup, at));
   logs.push(log(habitLift, null, liftDay, "ベンチプレス", 40, "kg", "セット2", liftGroup, at));
+  logs.push(log(habitLift, null, liftDay, "作業時間", 45, "分", "上半身", crypto.randomUUID(), at));
   logs.push(log(habitMeal, null, addDays(today, -1), "カレー", 700, "kcal", "大盛り", crypto.randomUUID(), at));
   return { projects: [project], milestones, habits, logs };
 }

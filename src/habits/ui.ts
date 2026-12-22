@@ -2,14 +2,17 @@ import { shortMonthDay, todayTokyo, weekdayOf } from "../time";
 import {
   PRESET_LABEL,
   PRESETS,
+  TIME_METRIC,
   checkInEntry,
   checkedDates,
-  currentStreak,
   describeEntries,
   dueHabits,
+  formatDuration,
   groupRecords,
+  habitStats,
   isScheduled,
   scheduleLabel,
+  timeEntry,
   type Preset,
 } from "../../supabase/functions/_shared/mcp/tracks-logic";
 import { blankMetricDraft, captureMetricDraft, metricDraftToEntries, renderMetricFields, type MetricDraft } from "../tracks/generic-form";
@@ -23,13 +26,18 @@ import {
 } from "../tracks/plugins/registry";
 import {
   areaField,
+  cadenceChips,
+  dateField,
   dialogFrame,
   esc,
   handleTracksMenuAction,
   loginView,
+  meter,
+  numberField,
   rememberScroll,
   restoreScroll,
   selectField,
+  selectedCadence,
   selectedDays,
   setTracksMenuOpen,
   shell,
@@ -41,13 +49,14 @@ import {
   weekdayChips,
 } from "../tracks/kit";
 import { addLogs, deleteHabit, deleteLogs, magicTracks, saveHabit, signInTracks, signOutTracks, signUpTracks, tracks } from "../tracks/session";
-import type { HabitStatus, HabitTask, LogInput } from "../tracks/types";
+import type { HabitStatus, HabitTask, LogInput, TargetCadence } from "../tracks/types";
 
 type Dialog =
   | null
   | { kind: "habit"; id: string | null }
   | { kind: "plugin" }
   | { kind: "metrics" }
+  | { kind: "time"; date: string }
   | { kind: "delete-habit" }
   | { kind: "delete-logs"; ids: string[] };
 
@@ -81,6 +90,11 @@ function page(): string {
   return `${shell(habit ? habit.title : "習慣", body, { app: "habits", detail: Boolean(habit), fabLabel: habit ? null : "習慣を追加" })}${dialog()}${snack(view.toast)}`;
 }
 
+function extrasBanner(): string {
+  if (!tracks.habitExtrasMissing) return "";
+  return `<p class="banner">内容と目標時間の列がまだありません。Supabase の SQL Editor で habit_schedule.sql を一度実行すると保存できます。曜日と記録はそのまま使えます。</p>`;
+}
+
 function list(): string {
   const today = todayTokyo();
   const { due, unchecked } = dueHabits(tracks.habits, tracks.logs, today);
@@ -100,29 +114,30 @@ function list(): string {
       : "";
   const cards = ordered.map((habit) => habitCard(habit, today, uncheckedIds.has(habit.id))).join("");
   const rest = paused.length ? `<p class="kicker">休止中</p>${paused.map((habit) => habitCard(habit, today, false)).join("")}` : "";
-  const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、記録と連続日数がここに残ります。</p>` : "";
-  return `${banner}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
-    <p class="supporting">記録は日付、指標、数値、単位、メモです。学習や筋トレの入力はプラグインで、外すとふつうの記録に戻ります。</p>
+  const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、内容、曜日、目標時間、連続日数がここに残ります。</p>` : "";
+  return `${banner}${extrasBanner()}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
+    <p class="supporting">習慣ごとに、内容、日ごとまたは週ごとの時間、行う曜日を置きます。記録は日付と時間で残り、連続日数と合計時間に入ります。</p>
     ${empty}${cards}${rest}
     ${tracks.mode === "live" ? `<button type="button" class="btn" data-action="sign-out">ログアウト</button>` : ""}`;
 }
 
 function habitCard(habit: HabitTask, today: string, unchecked: boolean): string {
+  const stats = habitStats(habit, tracks.logs, today);
   const dates = checkedDates(tracks.logs, habit.id);
-  const streak = currentStreak(habit.weekdays, dates, today);
   const project = tracks.projects.find((row) => row.id === habit.project_id);
   const state = habit.status === "paused" ? "休止" : unchecked ? "今日はまだ" : dates.has(today) ? "今日は記録済み" : scheduleLabel(habit.weekdays);
   return `<button type="button" class="link-card" data-action="open" data-id="${esc(habit.id)}">
     <span class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(state)}</span>
     <strong>${esc(habit.title)}</strong>
-    <p class="meta">${esc(scheduleLabel(habit.weekdays))} · 連続 ${streak} 日${project ? ` · ${esc(project.title)}` : ""}</p>
+    ${habit.content ? `<p class="meta">${esc(habit.content)}</p>` : ""}
+    <p class="meta">${esc(stats.schedule)} · ${esc(stats.targetLabel)} · 連続 ${stats.streak} 日 · ${esc(stats.totalTime.label)}${project ? ` · ${esc(project.title)}` : ""}</p>
   </button>`;
 }
 
 function detail(habit: HabitTask): string {
   const today = todayTokyo();
+  const stats = habitStats(habit, tracks.logs, today);
   const dates = checkedDates(tracks.logs, habit.id);
-  const streak = currentStreak(habit.weekdays, dates, today);
   const project = tracks.projects.find((row) => row.id === habit.project_id);
   const checked = dates.has(today);
   const scheduled = isScheduled(habit.weekdays, today);
@@ -138,10 +153,32 @@ function detail(habit: HabitTask): string {
         <button type="button" class="btn error" data-action="ask-delete-logs" data-ids="${esc(group.rows.map((row) => row.id).join(","))}">この記録を消す</button></article>`;
     })
     .join("");
+  const dateLogs = stats.dateLogs
+    .slice(0, 21)
+    .map((row) => {
+      const ids = logs.filter((log) => log.logged_on === row.date).map((log) => log.id);
+      return `<div class="day-log">
+        <div>
+          <p class="kicker">${esc(row.date === today ? "今日" : `${shortMonthDay(row.date)}（${weekdayOf(row.date)}）`)}</p>
+          <strong>${esc(row.label)}</strong>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" data-action="open-time" data-date="${esc(row.date)}">時間を足す</button>
+          ${ids.length ? `<button type="button" class="btn error" data-action="ask-delete-logs" data-ids="${esc(ids.join(","))}">消す</button>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
   const recordButtons = `${plugin ? `<button type="button" class="btn filled" data-action="open-plugin">${esc(plugin.name)}で記録</button>` : ""}
       <button type="button" class="btn${plugin ? "" : " filled"}" data-action="open-metrics">${plugin ? "ふつうの記録" : "記録する"}</button>`;
-  return `<p class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(scheduleLabel(habit.weekdays))}</p>
-    <p class="supporting">連続 ${streak} 日。${project ? `長期プロジェクト「${esc(project.title)}」に数えます。` : "長期プロジェクトには、まだつながっていません。"}</p>
+  const periodName = stats.cadence === "week" ? "今週" : "今日";
+  return `${extrasBanner()}
+    <p class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(stats.schedule)}</p>
+    ${contentFrame(habit)}
+    ${scheduleFrame(habit, stats)}
+    ${statsFrame(stats, periodName)}
+    ${timeHistoryFrame(dateLogs)}
+    <p class="supporting">${project ? `長期プロジェクト「${esc(project.title)}」に数えます。` : "長期プロジェクトには、まだつながっていません。"}</p>
     <div class="actions">
       ${scheduled && !checked && habit.status === "active" ? `<button type="button" class="btn tonal" data-action="check-in">今日できた</button>` : ""}
       ${checked ? `<span class="meta">今日は記録済み</span>` : ""}
@@ -155,12 +192,66 @@ function detail(habit: HabitTask): string {
     ${project ? `<p class="hint"><a href="../projects/#/p/${esc(project.id)}">プロジェクトを開く</a></p>` : ""}`;
 }
 
+function contentFrame(habit: HabitTask): string {
+  return `<section class="frame" aria-labelledby="habit-content-title">
+    <div class="frame-head">
+      <p class="kicker" id="habit-content-title">習慣の内容</p>
+      <button type="button" class="btn" data-action="edit">設定</button>
+    </div>
+    <p class="goal-text">${esc(habit.content || "内容はまだありません。")}</p>
+  </section>`;
+}
+
+function scheduleFrame(habit: HabitTask, stats: ReturnType<typeof habitStats>): string {
+  return `<section class="frame" aria-labelledby="habit-plan-title">
+    <div class="frame-head">
+      <p class="kicker" id="habit-plan-title">かける時間 · 行う曜日</p>
+      <button type="button" class="btn" data-action="edit">設定</button>
+    </div>
+    <dl class="period-grid">
+      <div><dt>目標</dt><dd>${esc(stats.targetLabel)}</dd></div>
+      <div><dt>単位</dt><dd>${stats.cadence === "week" ? "週ごと" : "日ごと"}</dd></div>
+      <div><dt>曜日</dt><dd>${esc(stats.everyDay ? "毎日" : stats.schedule)}</dd></div>
+      <div><dt>予定</dt><dd>${esc(scheduleLabel(habit.weekdays))}</dd></div>
+    </dl>
+  </section>`;
+}
+
+function statsFrame(stats: ReturnType<typeof habitStats>, periodName: string): string {
+  return `<section class="frame" aria-labelledby="habit-stats-title">
+    <div class="frame-head">
+      <p class="kicker" id="habit-stats-title">連続日数 · 合計時間</p>
+      <button type="button" class="btn filled" data-action="open-time">時間を記録</button>
+    </div>
+    <dl class="stat-grid">
+      <div><dt>連続日数</dt><dd>${stats.streak} 日</dd></div>
+      <div><dt>合計時間</dt><dd>${esc(stats.totalTime.label)}</dd></div>
+    </dl>
+    <p class="time-total">${esc(stats.totalTime.label)}</p>
+    ${meter(stats.targetPercent)}
+    <p class="meta">${esc(periodName)} ${esc(stats.periodLabel)}${stats.targetMinutes == null ? "" : ` / ${esc(formatDuration(stats.targetMinutes))}`}${stats.targetPercent == null ? "" : ` · ${stats.targetPercent}%`}</p>
+    <p class="hint">連続日数は、東京の日付で、予定のある日に記録がある日を数えます。今日がまだなら、昨日までの連続を残します。時間は分・時間の記録から合計します。</p>
+  </section>`;
+}
+
+function timeHistoryFrame(dateLogs: string): string {
+  return `<section class="frame" aria-labelledby="habit-history-title">
+    <div class="frame-head">
+      <p class="kicker" id="habit-history-title">何日に何時間行ったか</p>
+      <button type="button" class="btn" data-action="open-time">日付を選んで記録</button>
+    </div>
+    ${dateLogs || `<p class="empty">まだ日付ごとの記録がありません。</p>`}
+    <p class="hint">時間と分で残すと、単位は分の「${esc(TIME_METRIC)}」になります。学習の分数なども、その日の時間に入ります。</p>
+  </section>`;
+}
+
 function dialog(): string {
   const dialogState = view.dialog;
   if (!dialogState) return "";
   if (dialogState.kind === "habit") return habitDialog(dialogState.id);
   if (dialogState.kind === "plugin") return pluginDialog();
   if (dialogState.kind === "metrics") return metricsDialog();
+  if (dialogState.kind === "time") return timeDialog(dialogState.date);
   if (dialogState.kind === "delete-habit") {
     return dialogFrame("習慣を消しますか", `<p class="supporting">記録も消えます。予定の表には残りません。</p><div class="actions"><button type="button" class="btn" data-action="close">やめる</button><button type="button" class="btn error" data-action="delete-habit">消す</button></div>`);
   }
@@ -173,13 +264,25 @@ function habitDialog(id: string | null): string {
   const presets = PRESETS.map((preset) => ({ value: preset, label: PRESET_LABEL[preset] }));
   const target = habitTarget(habit ?? { preset: "custom", tags: [], view_id: null });
   const views = [{ value: "", label: "ふつうの記録" }, ...availablePlugins(recordPlugins, target).map((plugin) => ({ value: plugin.id, label: plugin.name }))];
+  const minutes = habit?.target_minutes ?? 0;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const cadence: TargetCadence = habit?.target_cadence === "week" ? "week" : "day";
   return dialogFrame(habit ? "習慣を編集" : "習慣を追加", `<form data-form="habit">
     ${textField("habit-title", "名前", habit?.title ?? "")}
+    ${areaField("habit-content", "習慣の内容", habit?.content ?? "", 3)}
     ${selectField("habit-preset", "種類", presets, habit?.preset ?? "custom")}
     ${textField("habit-tags", "タグ", (habit?.tags ?? []).join("、"))}
     ${selectField("habit-view", "記録の画面", views, habit?.view_id && views.some((item) => item.value === habit.view_id) ? habit.view_id : "")}
     <p class="hint">種類とタグは、どのプラグインを出せるかの印です。ふつうの記録はいつでも使えます。プラグインが無いときは、ふつうの記録だけです。</p>
-    <p class="hint">くり返す曜日</p>
+    <p class="hint">かける時間</p>
+    ${cadenceChips(cadence)}
+    <div class="row-2">
+      ${numberField("habit-hours", "時間", String(hours), { min: 0, max: 168, step: "1" })}
+      ${numberField("habit-minutes", "分", String(rest), { min: 0, max: 59, step: "1" })}
+    </div>
+    <p class="hint">0時間0分なら、目標時間は置きません。日ごとは24時間まで、週ごとは168時間までです。</p>
+    <p class="hint">行う曜日。毎日か、月〜日を選びます。</p>
     ${weekdayChips(habit?.weekdays ?? [0, 1, 2, 3, 4, 5, 6])}
     ${selectField("habit-project", "長期プロジェクト", projects, habit?.project_id ?? "")}
     ${selectField("habit-status", "状態", [{ value: "active", label: "続ける" }, { value: "paused", label: "休止" }], habit?.status ?? "active")}
@@ -201,6 +304,19 @@ function pluginDialog(): string {
 function metricsDialog(): string {
   return dialogFrame("記録する", `<form data-form="metrics">
     ${renderMetricFields(metricDraft)}
+    <button class="btn filled block" type="submit">記録する</button>
+  </form>`);
+}
+
+function timeDialog(date: string): string {
+  return dialogFrame("時間を記録", `<form data-form="time">
+    ${dateField("time-date", "日付", date || todayTokyo())}
+    <div class="row-2">
+      ${numberField("time-hours", "時間", "0", { min: 0, max: 24, step: "1" })}
+      ${numberField("time-minutes", "分", "0", { min: 0, max: 59, step: "1" })}
+    </div>
+    ${textField("time-memo", "メモ", "")}
+    <p class="hint">1時間30分なら、時間に1、分に30。合計は分で保存され、連続日数と合計時間がすぐ変わります。</p>
     <button class="btn filled block" type="submit">記録する</button>
   </form>`);
 }
@@ -229,11 +345,26 @@ function currentHabit(): HabitTask | null {
   return tracks.habits.find((row) => row.id === view.habitId) ?? null;
 }
 
+function markDays(days: number[]): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".chip.day")) {
+    const on = days.includes(Number(btn.dataset.day));
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const every = document.querySelector<HTMLButtonElement>(".chip.every");
+  if (every) {
+    const on = days.length === 7;
+    every.classList.toggle("on", on);
+    every.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
 async function onSubmit(kind: string): Promise<void> {
   if (kind === "login") return submitLogin();
   if (kind === "habit") return submitHabit();
   if (kind === "plugin") return submitPlugin();
   if (kind === "metrics") return submitMetrics();
+  if (kind === "time") return submitTime();
 }
 
 async function submitLogin(): Promise<void> {
@@ -258,8 +389,13 @@ async function submitHabit(): Promise<void> {
   const preset = valueOf("habit-preset");
   const status = valueOf("habit-status");
   if (!isPreset(preset) || (status !== "active" && status !== "paused")) return toast("種類を選び直してください");
+  const hours = Number(valueOf("habit-hours") || "0");
+  const minutes = Number(valueOf("habit-minutes") || "0");
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours < 0 || minutes < 0) return toast("目標の時間を確認してください");
+  if (minutes > 59) return toast("分は0から59です");
   const tags = parseTags(valueOf("habit-tags"));
   const target = { kind: "habit" as const, preset, tags, viewId: null };
+  const total = Math.round(hours) * 60 + Math.round(minutes);
   const error = await saveHabit(id, {
     title: valueOf("habit-title"),
     preset,
@@ -268,6 +404,9 @@ async function submitHabit(): Promise<void> {
     tags,
     view_id: acceptedViewId(recordPlugins, target, valueOf("habit-view")),
     notes: valueOf("habit-notes").trim() || null,
+    content: valueOf("habit-content"),
+    target_minutes: total > 0 ? total : null,
+    target_cadence: selectedCadence(),
     status: status as HabitStatus,
   });
   if (error) return toast(error);
@@ -309,6 +448,22 @@ async function submitMetrics(): Promise<void> {
   metricDraft = blankMetricDraft(todayTokyo());
   renderHabits();
   toast("記録しました");
+}
+
+async function submitTime(): Promise<void> {
+  const habit = currentHabit();
+  if (!habit) return;
+  const hours = Number(valueOf("time-hours") || "0");
+  const minutes = Number(valueOf("time-minutes") || "0");
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours < 0 || minutes < 0) return toast("時間と分を確認してください");
+  if (hours === 0 && minutes === 0) return toast("時間か分を入れてください");
+  if (minutes > 59) return toast("分は0から59です");
+  const draft = timeEntry(valueOf("time-date") || todayTokyo(), hours, minutes, valueOf("time-memo"), crypto.randomUUID());
+  const error = await addLogs([attach(habit.id, draft)]);
+  if (error) return toast(error);
+  view.dialog = null;
+  renderHabits();
+  toast("時間を記録しました");
 }
 
 function attach(habitId: string, row: { logged_on: string; metric_name: string; value: number | null; unit: string | null; memo: string | null; group_key: string | null }): LogInput {
@@ -377,6 +532,22 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   if (action === "toggle-day") {
     el.classList.toggle("on");
     el.setAttribute("aria-pressed", el.classList.contains("on") ? "true" : "false");
+    markDays(selectedDays());
+    return;
+  }
+  if (action === "toggle-everyday") {
+    markDays([0, 1, 2, 3, 4, 5, 6]);
+    return;
+  }
+  if (action === "set-cadence") {
+    const cadence = el.dataset.cadence === "week" ? "week" : "day";
+    const hidden = document.getElementById("habit-cadence");
+    if (hidden instanceof HTMLInputElement) hidden.value = cadence;
+    for (const btn of document.querySelectorAll<HTMLButtonElement>(".chip.cadence")) {
+      const on = btn.dataset.cadence === cadence;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
     return;
   }
   if (action === "close") {
@@ -415,6 +586,11 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   if (action === "open-metrics") {
     metricDraft = blankMetricDraft(todayTokyo());
     view.dialog = { kind: "metrics" };
+    renderHabits();
+    return;
+  }
+  if (action === "open-time") {
+    view.dialog = { kind: "time", date: el.dataset.date || todayTokyo() };
     renderHabits();
     return;
   }

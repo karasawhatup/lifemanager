@@ -27,6 +27,7 @@ export const tracks = {
   mode: "demo" as "demo" | "live",
   email: null as string | null,
   schemaMissing: false,
+  habitExtrasMissing: false,
   loadError: null as string | null,
   authNotice: null as string | null,
   authMode: "login" as "login" | "signup",
@@ -94,6 +95,7 @@ async function loadLive(): Promise<void> {
     return;
   }
   tracks.schemaMissing = false;
+  tracks.habitExtrasMissing = Boolean(loaded.extrasMissing);
   tracks.loadError = null;
   apply(loaded.data);
 }
