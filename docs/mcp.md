@@ -14,7 +14,7 @@ AI に渡す秘密は、設定画面で作る個人トークンだけです。Su
 
 ## マージしたあとにやること
 
-1. この変更を `main` にマージする。ページの公開（GitHub Pages）はそのまま動きます。MCP の公開は別のワークフローです。
+1. この変更を `main` にマージする。GitHub Pages が許可画面を公開します。MCP の公開は別のワークフローです。両方終わるまで、OAuth のログインは使えません。
 2. [Supabase](https://supabase.com) で、いま使っているプロジェクトを開く。
 3. **SQL Editor** → **New query**。
 4. [`supabase/mcp_tokens.sql`](../supabase/mcp_tokens.sql) を開き、中身を**全部**貼り付けて **Run**。
@@ -29,7 +29,7 @@ AI に渡す秘密は、設定画面で作る個人トークンだけです。Su
 スピーキング用に同じ秘密がすでにあるなら、作り直さなくてよいです。`service_role` は入れません。
 
 7. **Actions** → **Deploy MCP function** → **Run workflow** → `main`。緑ならデプロイできています。秘密が空だと、デプロイせずに終わります。秘密を入れてから、もう一度実行します。`main` に関数の変更が入ったときも、秘密があれば同じワークフローが動きます。
-8. ブラウザで次を開く。日本語の説明が出れば、関数は届いています。
+8. ブラウザで次を開く。GitHub Pages の日本語の説明へ移れば、関数は届いています。説明ページは `https://karasawhatup.github.io/lifemanager/mcp/` です。
 
 ```text
 https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp
@@ -97,7 +97,7 @@ LIFEMANAGER_MCP_TOKEN=lm_設定画面のトークン
 **Customize → Connectors → Add custom connector**。名前は LIFEMANAGER。URL は上の接続先です。
 
 1. **Request headers** が見える場合: Authentication は **No sign in**。ヘッダー名 `Authorization`、値は `Bearer lm_トークン`。
-2. ヘッダー欄が無い場合: **OAuth** のまま進む。LIFEMANAGER と同じメールアドレスとパスワードで入り、権限を選ぶ。作られたトークンは、アプリの設定に「外部接続」と出ます。
+2. ヘッダー欄が無い場合: **OAuth** のまま進む。ブラウザが `https://karasawhatup.github.io/lifemanager/mcp/authorize/` の許可画面を開く。LIFEMANAGER と同じメールアドレスとパスワードで入り、権限を選ぶ。作られたトークンは、アプリの設定に「外部接続」と出ます。
 
 組織のプランでヘッダー欄が無いことがあります。そのときは OAuth です。
 
@@ -109,7 +109,7 @@ LIFEMANAGER_MCP_TOKEN=lm_設定画面のトークン
 - Server URL: 上の接続先
 - 認証: **OAuth**
 
-作成したあと、会話で接続するとログイン画面が開きます。LIFEMANAGER と同じメールアドレスとパスワードです。権限は「読むだけ」か「読み書き」を選びます。ChatGPT は固定の Bearer ヘッダーを付けられないので、このログインを使います。
+作成したあと、会話で接続すると `https://karasawhatup.github.io/lifemanager/mcp/authorize/` のログイン画面が開きます。LIFEMANAGER と同じメールアドレスとパスワードです。権限は「読むだけ」か「読み書き」を選びます。ChatGPT は固定の Bearer ヘッダーを付けられないので、このログインを使います。
 
 取り消すときは、アプリの設定でその行の **取り消す** を押します。
 
@@ -187,6 +187,8 @@ OAuth の発見用 URL は次です。
 https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp/.well-known/openid-configuration
 ```
 
+認可の入口は MCP の `/oauth/authorize` のままです。ブラウザで開くと、GitHub Pages の許可画面へ移ります。Supabase の Edge Function は `*.supabase.co` で HTML を `text/plain` に書き換えるので、ログイン画面は関数から直接返しません。メールとパスワードは、許可画面から `/oauth/authorize` へ送ります。成功すると、Claude や ChatGPT の `redirect_uri` へ認可コードが戻ります。
+
 ## 回数と、直前の変更を戻す
 
 実験公開の SQL [`supabase/public_release.sql`](../supabase/public_release.sql) を Run したあと、MCP は1分に60回まで、加えて日本時間で1日300回までです。読むだけも読み書きも、同じ一日の回数です。超えると、日付が変わってからもう一度呼ぶように返します。
@@ -201,3 +203,5 @@ https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp/.well-known/openid-con
 - 削除されない: `confirm` が `true` でないと消しません。
 - デプロイがスキップされた: `SUPABASE_ACCESS_TOKEN` が Actions の秘密にありません。入れてから **Run workflow**。
 - ページが古い: MCP はページの中には入りません。アプリの設定を開き直します。
+- OAuth の画面が文字化けする、または HTML のソースが見える: GitHub Pages と MCP 関数の両方を、同じ変更のあとで公開し直します。許可画面は `https://karasawhatup.github.io/lifemanager/mcp/authorize/` です。
+- 許可画面が 404: `main` の GitHub Pages の Deploy がまだです。
