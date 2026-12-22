@@ -15,16 +15,19 @@ import {
   dateField,
   dialogFrame,
   esc,
+  handleTracksMenuAction,
   loginView,
   meter,
   numberField,
   rememberScroll,
   restoreScroll,
   selectField,
+  setTracksMenuOpen,
   shell,
   snack,
   splash,
   textField,
+  tracksMenuOpen,
   valueOf,
 } from "../tracks/kit";
 import {
@@ -476,11 +479,29 @@ export function bindProjects(): void {
   window.addEventListener("hashchange", () => {
     syncProjectHash();
     view.dialog = null;
+    setTracksMenuOpen(false);
     renderProjects();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (view.dialog) {
+      view.dialog = null;
+      renderProjects();
+      return;
+    }
+    if (tracksMenuOpen()) {
+      setTracksMenuOpen(false);
+      renderProjects();
+    }
   });
 }
 
 async function onAction(action: string, el: HTMLElement): Promise<void> {
+  if (handleTracksMenuAction(action)) {
+    if (action === "menu") view.dialog = null;
+    renderProjects();
+    return;
+  }
   if (action === "close") {
     view.dialog = null;
     renderProjects();

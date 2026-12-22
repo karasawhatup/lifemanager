@@ -35,6 +35,21 @@ test("app links stay inside LIFEMANAGER and name the english screen", () => {
   assert.match(root, /href="\.\/english\/">ENGLISHMANAGER/);
 });
 
+test("schedule keeps habits, projects, and english in the drawer", () => {
+  const ui = readFileSync("src/ui.ts", "utf8");
+  assert.match(ui, /href="\.\/projects\/"/);
+  assert.match(ui, /href="\.\/habits\/"/);
+  assert.match(ui, /href="\.\/english\/"/);
+  assert.doesNotMatch(ui, /track-summary/);
+  assert.doesNotMatch(ui, /trackSummary/);
+  const tracks = readFileSync("src/tracks/kit.ts", "utf8");
+  assert.match(tracks, /data-action="menu"/);
+  assert.match(tracks, /href: "\.\.\/habits\/"/);
+  assert.match(tracks, /href: "\.\.\/projects\/"/);
+  assert.match(tracks, /ENGLISH_APP_NAME/);
+  assert.doesNotMatch(tracks, /appSwitch/);
+});
+
 test("pages share the LIFEMANAGER manifest", () => {
   const root = readFileSync("index.html", "utf8");
   assert.match(root, /rel="manifest" href="\.\/manifest\.webmanifest"/);

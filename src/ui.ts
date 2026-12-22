@@ -212,33 +212,6 @@ function drawer(): string {
   </nav>`;
 }
 
-function trackSummary(): string {
-  const summary = state.homeTracks;
-  const personal = state.mode === "demo" || state.email != null;
-  let habit = "学習、筋トレ、食事、バイト";
-  let project = "目標と、次の節目";
-  if (personal && summary?.missing) {
-    habit = "表がまだありません";
-    project = "SQL Editor で life_tracks.sql を一度実行";
-  } else if (personal && summary) {
-    const names = summary.unchecked.slice(0, 3).map((item) => item.title).join("、");
-    habit =
-      summary.dueCount === 0
-        ? "今日の習慣はまだありません"
-        : summary.unchecked.length === 0
-          ? "今日の習慣は記録済み"
-          : `未記録 ${names}${summary.unchecked.length > 3 ? " ほか" : ""}`;
-    project = summary.nearest
-      ? `${summary.nearest.itemTitle} · ${summary.nearest.projectTitle} · ${shortMonthDay(summary.nearest.due)}`
-      : "次の節目はまだありません";
-  }
-  return `<div class="track-summary">
-    <a class="track-link" href="./habits/"><strong>習慣</strong><span>${esc(habit)}</span></a>
-    <a class="track-link" href="./projects/"><strong>長期プロジェクト</strong><span>${esc(project)}</span></a>
-    <a class="track-link" href="./english/"><strong>ENGLISHMANAGER</strong><span>会話、発音、表現、作文</span></a>
-  </div>`;
-}
-
 function calendarScreen(): string {
   const parts = tokyoParts(new Date(`${state.date}T12:00:00+09:00`));
   const isToday = state.date === todayTokyo();
@@ -267,7 +240,6 @@ function calendarScreen(): string {
       <span>${blocks.length} 予定</span><span>${done} 完了</span><span>${skipped} 見送り</span>
       <span>起床 ${wake ?? "未記録"}</span><span>就寝 ${sleep ?? "未記録"}</span>
     </div>
-    ${trackSummary()}
     <p class="hint">行をタップで起床・就寝。予定をタップでチェック。</p>
     ${
       loggedOut
