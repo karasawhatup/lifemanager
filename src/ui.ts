@@ -711,7 +711,7 @@ function botReadSection(): string {
     : `<label class="field"><span>内容</span><input id="bot-read-value" value="${esc(editing?.value ?? "")}" maxlength="500" required /></label>`;
   return `<section class="bot-read">
     <p class="kicker">BOTが読む内容</p>
-    <p class="card-meta">ボットと、つないだ AI が予定を組むときに読む項目です。最初の数字はそのまま残してあり、名前と内容を変えたり、項目を足したり消せます。</p>
+    <p class="card-meta">ボットと、つないだ AI が予定を組むときに読む項目です。最初の数字はそのまま残してあり、名前と内容を変えたり、項目を足したり消せます。習慣の1日に掛ける時間と、長期プロジェクトの次の節目は、予定を組むときに MCP がまとめて返します。</p>
     <form data-form="bot-read">
       <input type="hidden" id="bot-read-id" value="${esc(editing?.id ?? "")}" />
       <label class="field"><span>名前</span><input id="bot-read-title" value="${esc(editing?.title ?? "")}" maxlength="80" placeholder="朝の支度" required /></label>

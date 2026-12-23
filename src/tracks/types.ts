@@ -59,6 +59,7 @@ export type HabitTask = {
   content: string;
   target_minutes: number | null;
   target_cadence: TargetCadence;
+  daily_minutes: number | null;
   status: HabitStatus;
   source: TrackSource;
   created_by: string | null;
@@ -128,6 +129,7 @@ export type HabitInput = {
   content: string;
   target_minutes: number | null;
   target_cadence: TargetCadence;
+  daily_minutes: number | null;
   status: HabitStatus;
 };
 

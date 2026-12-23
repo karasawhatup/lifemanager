@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   BUILTIN_BOT_ITEMS,
@@ -89,6 +90,14 @@ test("seeded bot-read items keep the seven scheduling numbers", () => {
   assert.equal(items[0]?.title, "1日の余白");
   assert.equal(items[0]?.value, "120");
   assert.equal(formatBotReadItem(items[0]!), "120分");
+});
+
+test("bot-read SQL adds planning guidance without overwriting saved rows", () => {
+  const sql = readFileSync("supabase/bot_read_items.sql", "utf8");
+  assert.match(sql, /予定の組み方/);
+  assert.match(sql, /get_schedule_plan/);
+  assert.match(sql, /where not exists/);
+  assert.doesNotMatch(sql, /service_role\s*=/);
 });
 
 test("builtin bot-read values stay inside the old ranges", () => {

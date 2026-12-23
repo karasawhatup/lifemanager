@@ -11,13 +11,28 @@ const INSTRUCTIONS = [
   "削除ツールは confirm が true のときだけ消します。",
   "undo_last_change は、直前の書き込みを1件戻します。読むだけのトークンでは使えません。",
   "長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。list_life_entries で期間を横断して読めます。",
+  "予定を組むときは、先に get_schedule_plan を呼ぶ。その日の習慣（1日に掛ける時間、目標の残り）、長期プロジェクトの進行中・解放の節目、既存の予定、Todo、起床就寝、移動、BOTが読む内容、空き時間がまとまって返る。習慣は daily_minutes の長さで置き、長期プロジェクトは next_milestones を優先し、既存の予定と重ねない。",
   "会話の生成や発音採点の API は呼びません。保存済みの会話と発音だけ読めます。",
   "英語の回答、添削、フィードバックは、状態と本文と役割を一度に書きます。",
   "This server reads and writes only the rows of the person who created the token. Dates use Asia/Tokyo.",
   "Delete tools remove a row only when confirm is true.",
   "undo_last_change reverts the latest write. Read-only tokens cannot call it.",
+  "When asked to plan a day or week, call get_schedule_plan first. Place habit sessions using daily_minutes, and place long-project work from in_progress and unlocked milestones, into free slots without overlapping existing blocks.",
   "Do not start a speaking session or score pronunciation. Read saved results only.",
 ].join("\n");
+
+const PROMPTS = [
+  {
+    name: "plan_schedule",
+    title: "予定を組む",
+    description: "指定した日または期間の予定を、習慣と長期プロジェクトを含めて組む。 / Plan a day or week using habits and long projects.",
+    arguments: [
+      { name: "date", description: "東京の日付 YYYY-MM-DD。省略時は今日。 / Tokyo date, or today if omitted.", required: false },
+      { name: "from", description: "期間の始まり。date とは同時に使わない。 / Range start. Do not combine with date.", required: false },
+      { name: "to", description: "期間の終わり。最大7日。 / Range end, at most 7 days.", required: false },
+    ],
+  },
+];
 
 export type Outcome =
   | { kind: "empty"; status: number; headers?: Record<string, string> }
@@ -108,7 +123,7 @@ async function callMethod(
     const input = asObject(params);
     return {
       protocolVersion: negotiate(input.protocolVersion),
-      capabilities: { tools: { listChanged: false } },
+      capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       serverInfo: { name: "lifemanager", title: "LIFEMANAGER", version: "1.0.0" },
       instructions: INSTRUCTIONS,
     };
@@ -121,6 +136,31 @@ async function callMethod(
         description: tool.description,
         inputSchema: tool.inputSchema,
       })),
+    };
+  }
+  if (method === "prompts/list") {
+    return { prompts: PROMPTS };
+  }
+  if (method === "prompts/get") {
+    const input = asObject(params);
+    const name = input.name;
+    if (name !== "plan_schedule") throw new RpcError(-32602, "Unknown prompt");
+    const args = input.arguments && typeof input.arguments === "object" && !Array.isArray(input.arguments) ? (input.arguments as Json) : {};
+    const date = typeof args.date === "string" ? args.date : "";
+    const from = typeof args.from === "string" ? args.from : "";
+    const to = typeof args.to === "string" ? args.to : "";
+    const when = date ? `date=${date}` : from || to ? `from=${from || "today"}, to=${to || from || "today"}` : "date=today";
+    return {
+      description: "習慣と長期プロジェクトを見て予定を組む",
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `予定を組んでください。先に get_schedule_plan を ${when} で呼び、返ってきた習慣の1日に掛ける時間と、長期プロジェクトの進行中・解放の節目を、空き時間へ置いてください。既存の予定、起床就寝、移動、Todo、BOTが読む内容と重ねないでください。時刻は10分単位です。`,
+          },
+        },
+      ],
     };
   }
   if (method === "tools/call") {

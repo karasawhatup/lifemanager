@@ -596,7 +596,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_settings",
-    description: "ボットが予定を組むときに読む設定と、設定画面の項目を見る。このツールでは変更できない。タイムゾーンは Asia/Tokyo。 / Read scheduling settings and the bot-read items configured in the app. This tool does not change them. Timezone is Asia/Tokyo.",
+    description: "ボットが予定を組むときに読む設定と、設定画面の項目を見る。習慣と長期プロジェクトまで含めて予定を組むときは get_schedule_plan を使う。このツールでは変更できない。タイムゾーンは Asia/Tokyo。 / Read scheduling settings and the bot-read items configured in the app. To plan a schedule with habits and long projects, use get_schedule_plan. This tool does not change them. Timezone is Asia/Tokyo.",
     scope: "read",
     inputSchema: schema({}, []),
     async handle(_args, ctx) {

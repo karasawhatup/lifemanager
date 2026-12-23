@@ -35,6 +35,14 @@ import {
   type MilestoneLike,
   type ProjectLike,
 } from "../supabase/functions/_shared/mcp/tracks-logic.ts";
+import {
+  dailyTimeLabel,
+  freeSlots,
+  habitPlanView,
+  nextMilestones,
+  remainingSessionMinutes,
+  resolveDailyMinutes,
+} from "../supabase/functions/_shared/mcp/plan-logic.ts";
 
 const today = "2026-12-14";
 
@@ -305,6 +313,77 @@ test("habit schedule SQL is idempotent and the habits screen shows the new frame
   assert.match(ui, /timeEntry/);
   assert.match(readFileSync("src/tracks/kit.ts", "utf8"), /毎日/);
   assert.match(readFileSync("src/tracks/remote.ts", "utf8"), /withoutHabitExtras/);
+});
+
+test("daily minutes fall back to the daily target and stay separate from a weekly goal", () => {
+  assert.deepEqual(resolveDailyMinutes({ daily_minutes: 45, target_minutes: 60, target_cadence: "day" }), { minutes: 45, source: "set" });
+  assert.deepEqual(resolveDailyMinutes({ daily_minutes: null, target_minutes: 60, target_cadence: "day" }), { minutes: 60, source: "daily_target" });
+  assert.deepEqual(resolveDailyMinutes({ daily_minutes: null, target_minutes: 300, target_cadence: "week" }), { minutes: null, source: "none" });
+  assert.equal(dailyTimeLabel({ daily_minutes: 60, target_minutes: 300, target_cadence: "week" }), "1日 1時間");
+  const weekly = {
+    id: "lift",
+    title: "筋トレ",
+    status: "active",
+    weekdays: [1, 3, 5],
+    project_id: null,
+    target_minutes: 90,
+    target_cadence: "week",
+    daily_minutes: 30,
+  };
+  const logs: LogLike[] = [
+    { logged_on: today, habit_id: "lift", project_id: null, metric_name: "作業時間", value: 10, unit: "分" },
+  ];
+  assert.equal(remainingSessionMinutes(weekly, logs, today), 20);
+  const view = habitPlanView({ habit: weekly, logs, date: today, checkedToday: true });
+  assert.equal(view.daily_minutes, 30);
+  assert.equal(view.logged_today_minutes, 10);
+  assert.equal(view.logged_week_minutes, 10);
+  assert.equal(view.remaining_target_minutes, 80);
+  assert.equal(view.remaining_session_minutes, 20);
+});
+
+test("next milestones prefer in-progress and unlocked skill-tree nodes", () => {
+  const items: MilestoneLike[] = [
+    { id: "root", project_id: "p", parent_id: null, title: "基礎", status: "done", progress: 100, due_date: null },
+    { id: "mid", project_id: "p", parent_id: "root", title: "単語", status: "open", progress: 40, due_date: "2026-12-20" },
+    { id: "leaf", project_id: "p", parent_id: "mid", title: "2章", status: "open", progress: 0, due_date: null },
+    { id: "exam", project_id: "p", parent_id: null, title: "模試", status: "open", progress: 0, due_date: "2026-12-18" },
+  ];
+  const next = nextMilestones(items);
+  assert.deepEqual(
+    next.map((item) => item.title),
+    ["単語", "模試"],
+  );
+  assert.equal(next[0]?.planning_state, "in_progress");
+  assert.equal(next[1]?.planning_state, "unlocked");
+  assert.equal(next.some((item) => item.title === "2章"), false);
+});
+
+test("free slots skip occupied blocks and keep 10-minute gaps", () => {
+  const slots = freeSlots(7 * 60, 12 * 60, [
+    { start_time: "09:00", end_time: "10:30", status: "planned" },
+    { start_time: "11:00", end_time: "11:20", status: "skipped" },
+  ]);
+  assert.deepEqual(slots, [
+    { start: "07:00", end: "09:00", minutes: 120 },
+    { start: "10:30", end: "12:00", minutes: 90 },
+  ]);
+});
+
+test("daily minutes SQL is idempotent and the habits form shows the new field", () => {
+  const sql = readFileSync("supabase/habit_daily_minutes.sql", "utf8");
+  assert.match(sql, /add column if not exists daily_minutes/);
+  assert.match(sql, /habit_tasks_daily_minutes check/);
+  assert.doesNotMatch(sql, /service_role\s*=/);
+  assert.doesNotMatch(sql, /eyJ/);
+  const tracksSql = readFileSync("supabase/life_tracks.sql", "utf8");
+  assert.match(tracksSql, /daily_minutes integer/);
+  const ui = readFileSync("src/habits/ui.ts", "utf8");
+  assert.match(ui, /1日に掛ける時間/);
+  assert.match(ui, /habit-daily-hours/);
+  assert.match(ui, /habit-daily-minutes/);
+  assert.match(readFileSync("src/tracks/remote.ts", "utf8"), /withoutDailyMinutes/);
+  assert.match(readFileSync("src/tracks/remote.ts", "utf8"), /dailyMinutesMissing/);
 });
 
 test("skill tree SQL is idempotent and the projects screen shows the new frames", () => {

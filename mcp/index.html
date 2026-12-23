@@ -19,6 +19,7 @@
       <p>これは予定と ENGLISHMANAGER を読み書きする MCP サーバーです。トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。</p>
       <p>接続先<br /><code>https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp</code></p>
       <p>Claude や ChatGPT のログイン画面からつなぐと、このサイトの許可画面が開きます。手順はリポジトリの docs/mcp.md です。</p>
+      <p>予定を組むときは、先に <code>get_schedule_plan</code> を呼びます。その日の習慣（1日に掛ける時間を含む）と、長期プロジェクトの進行中・解放の節目、既存の予定、空き時間がまとまって返ります。</p>
       <p><a href="../">LIFEMANAGER を開く</a></p>
     </main>
     <script type="module" src="/src/mcp/help.ts"></script>

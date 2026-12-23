@@ -267,6 +267,7 @@ export function humanDbError(err: unknown): string {
     [/project_milestones_parent|project_milestones_owner/i, "節目は同じプロジェクトの中に置いてください / Put the milestone in the same project."],
     [/habit_tasks_project|life_logs_project|life_logs_habit|life_logs_one_subject/i, "記録は自分の習慣かプロジェクトのどちらか一方に付けてください / Attach the log to your own habit or project, not both."],
     [/habit_tasks_content|habit_tasks_target_minutes|habit_tasks_target_cadence/i, "習慣の内容か目標時間を確認してください / Check the habit content or target time."],
+    [/habit_tasks_daily_minutes/i, "1日に掛ける時間を確認してください / Check the daily minutes for this habit."],
     [/Could not find the .* column|column .* does not exist|PGRST204/i, "新しい列がまだありません。supabase の SQL を一度実行してください / A column is missing. Run the SQL once."],
     [/schema cache|does not exist|PGRST205|Could not find the table/i, "表がまだありません。supabase の SQL を一度実行してください / A table is missing. Run the SQL once."],
     [/not configured/i, "サーバーのデータベース設定がありません / The server database is not configured."],

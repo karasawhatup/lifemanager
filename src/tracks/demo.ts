@@ -28,6 +28,7 @@ function normalizeBundle(bundle: TrackBundle): TrackBundle {
       content: habit.content ?? "",
       target_minutes: habit.target_minutes ?? null,
       target_cadence: habit.target_cadence === "week" ? "week" : "day",
+      daily_minutes: habit.daily_minutes ?? null,
     })),
   };
 }
@@ -116,6 +117,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       content: "単語と長文を毎日やる。聞き取りも少し入れる。",
       target_minutes: 60,
       target_cadence: "day",
+      daily_minutes: 60,
       status: "active",
       source: "app",
       created_by: "app",
@@ -134,6 +136,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       content: "ベンチプレスを中心に、上半身を鍛える。",
       target_minutes: 90,
       target_cadence: "week",
+      daily_minutes: 30,
       status: "active",
       source: "app",
       created_by: "app",
@@ -152,6 +155,7 @@ export function seedTracks(today = todayTokyo()): TrackBundle {
       content: "昼に食べたものを残す。",
       target_minutes: null,
       target_cadence: "day",
+      daily_minutes: null,
       status: "active",
       source: "app",
       created_by: "app",
