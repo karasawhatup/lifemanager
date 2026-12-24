@@ -19,6 +19,7 @@ import {
 } from "./bot-read";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { isCategory } from "./labels";
+import { passwordResetSentNotice, passwordUpdatedNotice, titleFromLogRow, undoPreviewLine, undoPreviewNote } from "./priority-s";
 import { emit, state } from "./state";
 import { normalizeTime, todayTokyo } from "./time";
 import type {
@@ -257,7 +258,11 @@ async function loadLive(): Promise<Result> {
     sb.from("bot_read_items").select("*").order("sort_order").limit(200),
   ]);
   const error = blocks.error || todos.error || wishes.error || logs.error || requests.error || travels.error || settings.error;
-  if (error) return { ok: false, error: humanError(error) };
+  if (error) {
+    state.loadError = humanError(error);
+    return { ok: false, error: state.loadError };
+  }
+  state.loadError = null;
 
   state.blocks = ((blocks.data ?? []) as Record<string, unknown>[]).map(asBlock);
   state.todos = ((todos.data ?? []) as Record<string, unknown>[]).map(asTodo);
@@ -276,6 +281,7 @@ async function loadLive(): Promise<Result> {
     await loadBotReadItems(again);
   }
   await loadMcpTokens();
+  await loadMcpUndoPreview();
   state.connected = true;
   await refreshHomeTracks();
   return { ok: true };
@@ -400,12 +406,25 @@ async function bootInner(): Promise<void> {
       state.mcpTokens = [];
       state.mcpFreshToken = null;
       state.mcpNotice = null;
+      state.mcpUndoPreview = null;
       state.homeTracks = emptyHomeSummary();
+      emit();
+      return;
+    }
+    if (event === "PASSWORD_RECOVERY") {
+      state.email = session?.user.email ?? state.email;
+      state.authMode = "recover";
+      state.authNotice = "新しいパスワードを入れてください。";
       emit();
       return;
     }
     if (event === "SIGNED_IN") {
       const email = session?.user.email ?? null;
+      if (state.authMode === "recover") {
+        state.email = email;
+        emit();
+        return;
+      }
       if (state.email === email && state.settings) return;
       state.email = email;
       void reloadSilent().then(() => subscribeRealtime());
@@ -415,7 +434,11 @@ async function bootInner(): Promise<void> {
   const { data } = await supabase.auth.getSession();
   authReady = true;
   state.email = data.session?.user.email ?? null;
-  if (data.session) {
+  if (typeof window !== "undefined" && /type=recovery/.test(`${window.location.hash}${window.location.search}`)) {
+    state.authMode = "recover";
+    state.authNotice = "新しいパスワードを入れてください。";
+  }
+  if (data.session && state.authMode !== "recover") {
     const result = await loadLive();
     if (!result.ok) state.authNotice = result.error;
     subscribeRealtime();
@@ -472,6 +495,29 @@ export async function signInMagic(email: string): Promise<Result> {
   return { ok: true };
 }
 
+export async function requestPasswordReset(email: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  const trimmed = email.trim();
+  if (!trimmed) return { ok: false, error: "先にメールアドレスを入れてください" };
+  const { error } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo: redirectTo() });
+  if (error) return { ok: false, error: authError(error.message) };
+  state.authNotice = passwordResetSentNotice();
+  return { ok: true };
+}
+
+export async function updateRecoveredPassword(password: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  if (password.length < 6) return { ok: false, error: "パスワードは6文字以上にしてください" };
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { ok: false, error: authError(error.message) };
+  state.authMode = "login";
+  state.authNotice = passwordUpdatedNotice();
+  const loaded = await loadLive();
+  if (!loaded.ok) return loaded;
+  subscribeRealtime();
+  return { ok: true };
+}
+
 export async function undoLastAiChange(): Promise<Result & { summary?: string }> {
   if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
   const cfg = readConfig();
@@ -480,6 +526,45 @@ export async function undoLastAiChange(): Promise<Result & { summary?: string }>
   const summary = typeof result.data.summary === "string" ? result.data.summary : "直前の変更を戻しました";
   await loadLive();
   return { ok: true, summary };
+}
+
+async function loadMcpUndoPreview(): Promise<void> {
+  if (state.mode !== "live" || !supabase) {
+    state.mcpUndoPreview = null;
+    return;
+  }
+  try {
+    const { data, error } = await client()
+      .from("mcp_change_log")
+      .select("tool,table_name,action,before,after,n")
+      .is("undone_at", null)
+      .order("n", { ascending: false })
+      .limit(20);
+    if (error) {
+      state.mcpUndoPreview = { line: "変更の記録をまだ読めません。", note: undoPreviewNote(0), count: 0 };
+      return;
+    }
+    const rows = (data ?? []) as Record<string, unknown>[];
+    const latest = rows[0];
+    const rawAction = latest?.action;
+    const action = rawAction === "insert" || rawAction === "delete" || rawAction === "update" ? rawAction : null;
+    const entry =
+      latest && action
+        ? {
+            tool: typeof latest.tool === "string" ? latest.tool : "mcp",
+            action: action as "insert" | "update" | "delete",
+            table_name: typeof latest.table_name === "string" ? latest.table_name : "",
+            title: titleFromLogRow(latest),
+          }
+        : null;
+    state.mcpUndoPreview = {
+      line: undoPreviewLine(entry),
+      note: undoPreviewNote(rows.length),
+      count: rows.length,
+    };
+  } catch {
+    state.mcpUndoPreview = { line: "変更の記録をまだ読めません。", note: undoPreviewNote(0), count: 0 };
+  }
 }
 
 export async function signOut(): Promise<void> {
@@ -492,6 +577,7 @@ export async function signOut(): Promise<void> {
   state.mcpTokens = [];
   state.mcpFreshToken = null;
   state.mcpNotice = null;
+  state.mcpUndoPreview = null;
   state.homeTracks = emptyHomeSummary();
 }
 

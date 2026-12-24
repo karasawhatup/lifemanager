@@ -8,11 +8,13 @@ import {
   saveResource,
   clearGeminiKey,
   saveGeminiKey,
+  requestPasswordReset,
   signInMagic,
   signInPassword,
   signOut,
   signUpPassword,
   submitAssignment,
+  updateRecoveredPassword,
 } from "./api";
 import { diffText } from "./diff";
 import {
@@ -194,7 +196,7 @@ function splash(): string {
 }
 
 function page(): string {
-  if (state.mode === "live" && !state.email) return loginPage();
+  if (state.mode === "live" && (!state.email || state.authMode === "recover")) return loginPage();
   return `<div class="shell"><div class="frame">${rail()}${workspace()}</div>${bar()}${fab()}${menuLayer()}${dialogHtml()}</div>`;
 }
 
@@ -657,19 +659,31 @@ function empty(message: string, action: string, name: string): string {
 
 function loginPage(): string {
   const signup = state.authMode === "signup";
+  const reset = state.authMode === "reset";
+  const recover = state.authMode === "recover";
   const offline =
     navigator.onLine === false
       ? `<p class="banner">オフラインです。ログインにはネットが必要です。つながったら、もう一度開いてください。</p>`
       : "";
-  return `<div class="login">${appSwitch("english", "child")}
-    <a class="btn text" href="../">予定に戻る</a>
-    ${offline}
-    <div class="login-card">
-      <h1>${APP_NAME}</h1>
-      <p class="supporting">${signup ? "メールアドレスで登録します。予定の画面と同じアカウントです。" : "LIFEMANAGER と同じメールアドレスとパスワードです。はじめての人は新規登録です。"}</p>
-      ${state.authNotice ? `<p class="banner">${esc(state.authNotice)}</p>` : ""}
-      ${navigator.onLine !== false && state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}
-      <div class="chips" role="toolbar">
+  const lead = recover
+    ? "メールのリンクから戻りました。新しいパスワードを入れてください。"
+    : reset
+      ? "登録したメールアドレスに、再設定用のリンクを送ります。"
+      : signup
+        ? "メールアドレスで登録します。予定の画面と同じアカウントです。"
+        : "LIFEMANAGER と同じメールアドレスとパスワードです。はじめての人は新規登録です。";
+  const form = recover
+    ? `<form data-form="recover">
+        <label class="text-field"><input id="auth-password" type="password" name="password" autocomplete="new-password" minlength="6" required placeholder=" " /><span>新しいパスワード</span></label>
+        <button class="btn filled block" type="submit">パスワードを更新する</button>
+      </form>`
+    : reset
+      ? `<form data-form="reset">
+        <label class="text-field"><input id="auth-email" type="email" name="email" autocomplete="username" required placeholder=" " value="${esc(state.authEmail)}" /><span>メールアドレス</span></label>
+        <button class="btn filled block" type="submit">再設定メールを送る</button>
+      </form>
+      <button type="button" class="btn text block" data-action="auth-mode" data-mode="login">ログインに戻る</button>`
+      : `<div class="chips" role="toolbar">
         <button type="button" class="chip${signup ? "" : " on"}" data-action="auth-mode" data-mode="login" aria-pressed="${signup ? "false" : "true"}">ログイン</button>
         <button type="button" class="chip${signup ? " on" : ""}" data-action="auth-mode" data-mode="signup" aria-pressed="${signup ? "true" : "false"}">新規登録</button>
       </div>
@@ -679,6 +693,16 @@ function loginPage(): string {
         <button class="btn filled block" type="submit">${signup ? "登録する" : "ログイン"}</button>
       </form>
       ${signup ? "" : '<button type="button" class="btn text block" data-action="magic">メールのリンクでログイン</button>'}
+      ${signup ? "" : '<button type="button" class="btn text block" data-action="auth-mode" data-mode="reset">パスワードを忘れた</button>'}`;
+  return `<div class="login">${appSwitch("english", "child")}
+    <a class="btn text" href="../">予定に戻る</a>
+    ${offline}
+    <div class="login-card">
+      <h1>${APP_NAME}</h1>
+      <p class="supporting">${lead}</p>
+      ${state.authNotice ? `<p class="banner">${esc(state.authNotice)}</p>` : ""}
+      ${navigator.onLine !== false && state.loadError ? `<p class="banner error">${esc(state.loadError)}</p>` : ""}
+      ${form}
       <p class="supporting">${signup ? "登録すると、" : ""}<a href="../terms.html">利用規約</a>と<a href="../privacy.html">プライバシーポリシー</a>${signup ? "に同意したことになります。" : ""}</p>
     </div>
   </div>`;
@@ -988,7 +1012,8 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "auth-mode") {
-    state.authMode = el.dataset.mode === "signup" ? "signup" : "login";
+    const mode = el.dataset.mode;
+    state.authMode = mode === "signup" || mode === "reset" || mode === "recover" ? mode : "login";
     state.authNotice = null;
     emit();
     return;
@@ -1067,6 +1092,33 @@ function isDeleteTarget(value: string | undefined): value is DeleteTarget {
 }
 
 async function onSubmit(form: string): Promise<void> {
+  if (form === "reset") {
+    const email = value("auth-email").trim();
+    state.authEmail = email;
+    if (!email) return showToast("先にメールアドレスを入れてください");
+    setBusy(true);
+    const result = await requestPasswordReset(email);
+    setBusy(false);
+    state.authNotice = result.ok
+      ? "パスワード再設定のメールを送りました。届いたリンクを開いて、新しいパスワードを入れてください。"
+      : result.error;
+    emit();
+    return;
+  }
+  if (form === "recover") {
+    const password = value("auth-password");
+    setBusy(true);
+    const result = await updateRecoveredPassword(password);
+    setBusy(false);
+    if (!result.ok) {
+      state.authNotice = result.error;
+      emit();
+      return;
+    }
+    emit();
+    showToast("パスワードを更新しました");
+    return;
+  }
   if (form === "login") {
     const email = value("auth-email").trim();
     const password = value("auth-password");

@@ -40,8 +40,8 @@ test("schedule keeps habits, projects, and english in the drawer", () => {
   assert.match(ui, /href="\.\/projects\/"/);
   assert.match(ui, /href="\.\/habits\/"/);
   assert.match(ui, /href="\.\/english\/"/);
-  assert.doesNotMatch(ui, /track-summary/);
-  assert.doesNotMatch(ui, /trackSummary/);
+  assert.match(ui, /homeSummaryHtml/);
+  assert.match(ui, /remainingHabitsLabel/);
   const tracks = readFileSync("src/tracks/kit.ts", "utf8");
   assert.match(tracks, /data-action="menu"/);
   assert.match(tracks, /href: "\.\.\/habits\/"/);

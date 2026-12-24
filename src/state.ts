@@ -47,10 +47,21 @@ export const state = {
   mcpFreshToken: null as string | null,
   mcpNotice: null as string | null,
   authEmail: "",
-  authMode: "login" as "login" | "signup",
+  authMode: "login" as "login" | "signup" | "reset" | "recover",
   authNotice: null as string | null,
   toast: null as string | null,
   homeTracks: null as HomeSummary | null,
+  loadError: null as string | null,
+  saveError: null as string | null,
+  mcpUndoPreview: null as { line: string; note: string; count: number } | null,
+  blockDraft: null as {
+    id: string | null;
+    title: string;
+    category: string;
+    start: string;
+    end: string;
+    notes: string;
+  } | null,
 };
 
 export function subscribe(fn: Listener): () => void {

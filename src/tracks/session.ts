@@ -30,8 +30,10 @@ export const tracks = {
   habitExtrasMissing: false,
   habitDailyMissing: false,
   loadError: null as string | null,
+  saveError: null as string | null,
+  connected: true,
   authNotice: null as string | null,
-  authMode: "login" as "login" | "signup",
+  authMode: "login" as "login" | "signup" | "reset" | "recover",
   authEmail: "",
   projects: [] as LongProject[],
   milestones: [] as Milestone[],
@@ -92,6 +94,7 @@ async function loadLive(): Promise<void> {
   if (!loaded.ok) {
     tracks.schemaMissing = loaded.missing;
     tracks.loadError = loaded.error;
+    tracks.connected = false;
     apply({ projects: [], milestones: [], habits: [], logs: [] });
     return;
   }
@@ -99,6 +102,7 @@ async function loadLive(): Promise<void> {
   tracks.habitExtrasMissing = Boolean(loaded.extrasMissing);
   tracks.habitDailyMissing = Boolean(loaded.dailyMinutesMissing);
   tracks.loadError = null;
+  tracks.connected = true;
   apply(loaded.data);
 }
 
@@ -107,6 +111,7 @@ export async function bootTracks(): Promise<void> {
   if (!cfg.live) {
     apply(loadDemoTracks());
     tracks.mode = "demo";
+    tracks.connected = true;
     tracks.booting = false;
     emitTracks();
     return;
@@ -123,7 +128,19 @@ export async function bootTracks(): Promise<void> {
       emitTracks();
       return;
     }
+    if (event === "PASSWORD_RECOVERY") {
+      tracks.email = session?.user.email ?? tracks.email;
+      tracks.authMode = "recover";
+      tracks.authNotice = "新しいパスワードを入れてください。";
+      emitTracks();
+      return;
+    }
     if (event === "SIGNED_IN") {
+      if (tracks.authMode === "recover") {
+        tracks.email = session?.user.email ?? tracks.email;
+        emitTracks();
+        return;
+      }
       tracks.email = session?.user.email ?? null;
       void loadLive().then(() => emitTracks());
     }
@@ -131,7 +148,12 @@ export async function bootTracks(): Promise<void> {
   const { data } = await supabase.auth.getSession();
   authReady = true;
   tracks.email = data.session?.user.email ?? null;
-  if (data.session) await loadLive();
+  if (typeof window !== "undefined" && /type=recovery/.test(`${window.location.hash}${window.location.search}`)) {
+    tracks.authMode = "recover";
+    tracks.authNotice = "新しいパスワードを入れてください。";
+  } else if (data.session) {
+    await loadLive();
+  }
   tracks.booting = false;
   emitTracks();
 }
@@ -171,6 +193,30 @@ export async function magicTracks(email: string): Promise<string | null> {
   const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
   if (error) return authError(error.message);
   return null;
+}
+
+export async function resetPasswordTracks(email: string): Promise<string | null> {
+  if (!supabase) return "Supabaseが未設定です";
+  const trimmed = email.trim();
+  if (!trimmed) return "メールアドレスを入れてください";
+  const { error } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo: redirectTo() });
+  if (error) return authError(error.message);
+  return null;
+}
+
+export async function updatePasswordTracks(password: string): Promise<string | null> {
+  if (!supabase) return "Supabaseが未設定です";
+  if (password.length < 6) return "パスワードは6文字以上にしてください";
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return authError(error.message);
+  tracks.authMode = "login";
+  tracks.authNotice = "パスワードを更新しました。新しいパスワードで使えます。";
+  await loadLive();
+  return null;
+}
+
+export function noteTracksSave(error: string | null): void {
+  tracks.saveError = error;
 }
 
 export async function signOutTracks(): Promise<void> {

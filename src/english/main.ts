@@ -29,4 +29,6 @@ document.addEventListener("visibilitychange", () => {
   if (state.mode === "live") void reloadSilent();
   else render();
 });
+window.addEventListener("online", () => render());
+window.addEventListener("offline", () => render());
 
