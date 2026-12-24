@@ -16,6 +16,7 @@ export default defineConfig({
         habits: fileURLToPath(new URL("./habits/index.html", import.meta.url)),
         mcp: fileURLToPath(new URL("./mcp/index.html", import.meta.url)),
         mcpAuthorize: fileURLToPath(new URL("./mcp/authorize/index.html", import.meta.url)),
+        about: fileURLToPath(new URL("./about/index.html", import.meta.url)),
       },
     },
   },

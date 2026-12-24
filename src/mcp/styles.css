@@ -27,3 +27,10 @@ body.oauth-body .warn { font-size: 15px; }
   margin: 0 0 10px;
 }
 .oauth-main code { word-break: break-all; color: var(--accent); }
+body.mcp-help .oauth-main { width: min(720px, 100%); }
+body.mcp-help .oauth-main h2 {
+  margin: 22px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+body.mcp-help .oauth-main a { color: var(--accent); }

@@ -6,21 +6,54 @@
     <meta name="theme-color" content="#07080a" />
     <meta name="color-scheme" content="dark" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="robots" content="noindex" />
-    <meta name="description" content="LIFEMANAGER MCP の接続先と手順です。" />
+    <meta name="robots" content="index,follow" />
+    <meta
+      name="description"
+      content="LIFEMANAGER MCP。予定、Todo、長期プロジェクト、習慣、共通の記録、ENGLISHMANAGER を、OAuth または個人トークンで AI から読み書きします。"
+    />
+    <link rel="canonical" href="https://karasawhatup.github.io/lifemanager/mcp/" />
     <link rel="icon" href="../icons/icon-192.png" />
     <title>LIFEMANAGER MCP</title>
     <script src="../config.js"></script>
   </head>
-  <body class="oauth-body">
+  <body class="oauth-body mcp-help">
     <main class="oauth-main">
       <p class="oauth-kicker">LIFEMANAGER</p>
       <h1>LIFEMANAGER MCP</h1>
-      <p>これは予定と ENGLISHMANAGER を読み書きする MCP サーバーです。トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。</p>
+      <p>
+        限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャーです。この MCP サーバーは、予定、Todo、長期プロジェクト、習慣、共通の記録、ENGLISHMANAGER の保存済み記録を読み書きします。トークンを作った人の行だけを扱います。日付と時刻は Asia/Tokyo です。
+      </p>
+      <p>
+        トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。会話の生成と発音の採点はしません。保存してある会話と発音だけ読めます。
+      </p>
       <p>接続先<br /><code>https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp</code></p>
-      <p>Claude や ChatGPT のログイン画面からつなぐと、このサイトの許可画面が開きます。手順はリポジトリの docs/mcp.md です。</p>
-      <p>予定を組むときは、先に <code>get_schedule_plan</code> を呼びます。その日の習慣（1日に掛ける時間を含む）と、長期プロジェクトの進行中・解放の節目、既存の予定、空き時間がまとまって返ります。</p>
-      <p><a href="../">LIFEMANAGER を開く</a></p>
+      <h2>つなぎ方</h2>
+      <p>
+        ウェブの Claude と ChatGPT は OAuth です。ログイン画面からつなぐと、
+        <a href="./authorize/">このサイトの許可画面</a>
+        が開きます。LIFEMANAGER と同じメールアドレスとパスワードで入り、読むだけか読み書きかを選びます。
+      </p>
+      <p>
+        Claude Desktop、Claude Code、Cursor は、設定画面で作る個人トークン（<code>lm_</code> で始まる文字列）を <code>Authorization: Bearer</code> に付けます。トークンの全文は作ったとき一度だけ表示します。権限は「読むだけ」と「読み書き」です。読むだけのトークンでは追加・更新・削除ができません。
+      </p>
+      <h2>できること</h2>
+      <p>
+        予定は10分単位です。Todo、起床・就寝、移動、変更要望も扱います。長期プロジェクトは目標、期間、スキルツリー、節目を扱います。習慣は学習、筋トレ、食事、バイトなどのくり返しです。習慣を長期プロジェクトに付けると、その記録がプロジェクトの目標に合計されます。
+      </p>
+      <p>
+        長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。<code>list_life_entries</code> は期間を指定すると、種類をまたいでこの形で返します。予定を組むときは、先に <code>get_schedule_plan</code> を呼びます。その日の習慣（1日に掛ける時間を含む）と、長期プロジェクトの進行中・解放の節目、既存の予定、空き時間がまとまって返ります。
+      </p>
+      <p>
+        ENGLISHMANAGER では、表現、教材、質問、作文、課題と、保存済みの会話・発音を扱います。削除は <code>confirm</code> が <code>true</code> のときだけです。読み書きの直前の1件は <code>undo_last_change</code> で戻せます。読むだけのトークンでは戻せません。アプリの設定にある「直前の AI の変更を戻す」も同じ記録を戻します。
+      </p>
+      <p>
+        実験公開のあと、MCP は1分に60回まで、加えて日本時間で1日300回までです。手順、クライアントごとの設定例、ツール一覧はリポジトリの <a href="https://github.com/karasawhatup/lifemanager/blob/main/docs/mcp.md">docs/mcp.md</a> です。製品の説明は <a href="../about/">紹介ページ</a> です。
+      </p>
+      <p>
+        <a href="../">LIFEMANAGER を開く</a>
+        ·
+        <a href="../about/">紹介ページ</a>
+      </p>
     </main>
     <script type="module" src="/src/mcp/help.ts"></script>
   </body>

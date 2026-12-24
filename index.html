@@ -11,7 +11,24 @@
     <meta name="format-detection" content="telephone=no" />
     <meta
       name="description"
-      content="10分単位の予定、長期プロジェクト、習慣、ENGLISHMANAGER。"
+      content="限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャー。10分単位の予定、長期プロジェクト、習慣を同じ記録形式で残し、MCP で AI が読み書きできます。"
+    />
+    <link rel="canonical" href="https://karasawhatup.github.io/lifemanager/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:site_name" content="LIFEMANAGER" />
+    <meta property="og:title" content="LIFEMANAGER" />
+    <meta
+      property="og:description"
+      content="A free, AI-friendly life manager (MCP-native) for people with clear goals and limited time—combining 10-minute scheduling, long-term projects, and daily habits in one unified record format."
+    />
+    <meta property="og:url" content="https://karasawhatup.github.io/lifemanager/" />
+    <meta property="og:image" content="https://karasawhatup.github.io/lifemanager/icons/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="LIFEMANAGER" />
+    <meta
+      name="twitter:description"
+      content="限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャー"
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -21,9 +38,42 @@
     <link rel="icon" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>LIFEMANAGER</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "LIFEMANAGER",
+        "applicationCategory": "LifestyleApplication",
+        "operatingSystem": "Web",
+        "url": "https://karasawhatup.github.io/lifemanager/",
+        "description": "A free, AI-friendly life manager (MCP-native) for people with clear goals and limited time—combining 10-minute scheduling, long-term projects (Long Project), and daily habits (Habit Task: study, workouts, meals, work) in one unified record format so AI agents (Claude, ChatGPT, Cursor, etc.) can log, schedule, and review progress across all areas, with undoable AI edits and read-only tokens.",
+        "inLanguage": ["ja", "en"],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "JPY"
+        }
+      }
+    </script>
     <script src="./config.js"></script>
   </head>
   <body>
+    <noscript>
+      <main>
+        <h1>LIFEMANAGER</h1>
+        <p>限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャー</p>
+        <p>
+          A free, AI-friendly life manager (MCP-native) for people with clear goals and limited time—combining 10-minute scheduling, long-term projects (Long Project), and daily habits (Habit Task: study, workouts, meals, work) in one unified record format so AI agents (Claude, ChatGPT, Cursor, etc.) can log, schedule, and review progress across all areas, with undoable AI edits and read-only tokens.
+        </p>
+        <p>
+          このアプリの画面は JavaScript が必要です。ログインせずに製品の説明を読むときは
+          <a href="./about/">紹介ページ</a>
+          を開いてください。AI とのつなぎ方は
+          <a href="./mcp/">MCP の案内</a>
+          です。
+        </p>
+      </main>
+    </noscript>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /lifemanager/
+Disallow: /lifemanager/mcp/authorize/
+
+Sitemap: https://karasawhatup.github.io/lifemanager/sitemap.xml

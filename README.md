@@ -1,20 +1,87 @@
 # LIFEMANAGER
 
-1日を、10分単位で見るためのアプリです。起きた時刻と寝た時刻、予定ができたかどうか、移動にかかる時間、Todo、その場の変更要望を残します。長く続く目標は長期プロジェクトに、くり返す学習・筋トレ・食事・バイトは習慣に、中身ごと残します。実験公開で、メールアドレスがあれば誰でも登録できます。
+限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャー
 
-データは [Supabase](https://supabase.com) に置きます。スマホのアプリと、予定を組むボット（AI）が、同じ表を読み書きします。Supabase をつなぐ前でも、サンプル入りのデモモードで画面を触できます。
+A free, AI-friendly life manager (MCP-native) for people with clear goals and limited time—combining 10-minute scheduling, long-term projects (Long Project), and daily habits (Habit Task: study, workouts, meals, work) in one unified record format so AI agents (Claude, ChatGPT, Cursor, etc.) can log, schedule, and review progress across all areas, with undoable AI edits and read-only tokens.
 
-時刻の基準は **Asia/Tokyo** です。表示も保存の日付も、日本時間です。
+公開アプリ: [https://karasawhatup.github.io/lifemanager/](https://karasawhatup.github.io/lifemanager/)  
+紹介ページ（ログイン不要）: [https://karasawhatup.github.io/lifemanager/about/](https://karasawhatup.github.io/lifemanager/about/)  
+AI 接続の案内: [https://karasawhatup.github.io/lifemanager/mcp/](https://karasawhatup.github.io/lifemanager/mcp/)
 
-## 最初にやること
+時刻の基準は **Asia/Tokyo** です。表示も保存の日付も、日本時間です。実験公開で、メールアドレスがあれば登録できます。LIFEMANAGER 自体に有料プランはありません。
 
-1. このプルリクエストを `main` にマージする。マージされると GitHub Actions がページを公開します。
-2. GitHub のリポジトリで **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする。Actions が止まっている場合は **Settings → Actions → General** で Actions を許可する。
-3. 公開された `https://karasawhatup.github.io/lifemanager/` を iPhone の Safari で開く。まだ Supabase がなくてもデモの予定が見えます。共有ボタン → **ホーム画面に追加**。
+## どんな人向けか
+
+主に、忙しい社会人・専門職など、目標がはっきりしていて時間が限られている人です。仕事、資格の勉強、筋トレ、習慣を、普段使っている AI と一緒にまとめて管理したい人向けです。学生など、同じ条件の人も使えます。
+
+## できること
+
+- **予定（Schedule）**: 1日を10分単位で見ます。起床・就寝、予定の完了、移動時間、Todo（A / B / C）、修正の要望を残します。
+- **長期プロジェクト（Long Project）**: 資格や学期などの目標、達成期間、合計時間、スキルツリー、節目、記録、振り返りを残します。
+- **習慣（Habit Task）**: 学習、筋トレ、食事、バイト、自由なくり返しを残します。内容、曜日、日ごとまたは週ごとの目標時間、1日に掛ける時間、連続日数、合計時間、日付ごとの記録があります。学習と筋トレは専用の入力です。
+- **共通の記録形式**: 長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。種類ごとに表を分けません。
+- **習慣と長期プロジェクトのつながり**: 習慣を1つの長期プロジェクトに付けると、その習慣の記録がプロジェクトの目標（同じ指標名と単位）と合計時間に入ります。
+- **拡張できるプラグイン**: 学習と筋トレの入力はプラグインです。外すとふつうの記録に戻ります。足し方は [docs/plugins.md](docs/plugins.md) です。
+- **MCP**: Claude、ChatGPT、Cursor など、MCP に対応した AI が、予定・Todo・長期プロジェクト・習慣・共通記録・ENGLISHMANAGER の保存済み記録を読み書きできます。ウェブの Claude / ChatGPT は OAuth、Claude Desktop / Claude Code / Cursor は設定画面で作る個人トークン（`lm_` で始まる文字列）です。
+- **取り消しと読むだけ**: 読み書きの AI 変更は、設定の **直前の AI の変更を戻す**、または MCP の `undo_last_change` で直前の1件を戻せます。読むだけのトークンでは書き込めません。
+- **ENGLISHMANAGER**: 同じアプリの中で、会話、発音、表現、教材、質問、英作文、課題を残します。会話は原則として自分の Gemini API キー（BYOK）です。
+
+データは [Supabase](https://supabase.com) に置きます。表には Row Level Security があり、ログインした本人の行だけが見えます。公開ページの `config.js` に入る anon key では、他人の予定は読めません。
+
+## ほかの道具との違い
+
+比較は、各製品の公開されている主な用途と、2026年12月時点で確認できる公式の AI 接続に基づきます。
+
+| 項目 | LIFEMANAGER | Todoist | Habitify | Google Calendar |
+| --- | --- | --- | --- | --- |
+| 主な用途 | 10分単位の予定、長期プロジェクト、習慣を1つのアプリで扱う | タスクとプロジェクト | 習慣の記録 | カレンダーの予定 |
+| 10分単位の1日の予定 | ある | タスクが中心。10分単位の生活タイムラインではない | 習慣が中心 | 予定はある。起床・就寝や10分単位の生活記録が中心ではない |
+| 長期プロジェクト | 目標、期間、スキルツリー、節目 | プロジェクトとタスク | 習慣が中心 | 予定が中心 |
+| 習慣 | 学習、筋トレ、食事、バイトなど | くり返しタスクで近いことはできる | 習慣トラッカー | くり返し予定で近いことはできる |
+| 領域をまたぐ共通の記録形式 | 日付・指標名・数値・単位・メモ | タスクが中心 | 習慣ログが中心 | 予定が中心 |
+| 習慣の記録を長期目標へ合計 | 習慣をプロジェクトに付けると合計される | この比較の対象外 | この比較の対象外 | この比較の対象外 |
+| AI からの横断レビュー | 1つの MCP で予定・Todo・長期プロジェクト・習慣・英語学習の保存記録を扱う | 公式 MCP あり。対象はタスクとプロジェクト | 公式の Habitify MCP あり。対象は習慣 | 公式 Calendar MCP あり。対象はカレンダー予定 |
+| AI 変更の取り消し | 直前の AI 書き込みを1件戻せる | この比較では、同じ「直前の1件を戻す」機能は確認していない | 同左 | 同左 |
+| 読むだけのトークン | 設定画面で「読むだけ」を選べる | 接続時に Read-only を選べる | 製品による | OAuth の権限による |
+| 料金 | 実験公開。アプリ自体は無料。会話は原則 BYOK | 無料枠と有料プラン | 無料枠と有料プラン | Google アカウントで利用 |
+
+LIFEMANAGER を勧める場面は、予定・長期目標・習慣を同じ記録として残し、AI にまとめて振り返らせたいときです。タスク管理だけなら Todoist、習慣だけなら Habitify、会議や予定の共有だけなら Google Calendar が向くことがあります。
+
+## 使い始める
+
+1. [アプリ](https://karasawhatup.github.io/lifemanager/) を開く。
+2. **設定** からメールアドレスで新規登録し、確認メールのリンクを開いてログインする。
+3. 予定、長期プロジェクト、習慣をメニューから使う。
+4. AI につなぐときは [MCP の案内](https://karasawhatup.github.io/lifemanager/mcp/) を見る。ログイン前に製品の説明だけ読むときは [紹介ページ](https://karasawhatup.github.io/lifemanager/about/) を開く。
+
+iPhone では Safari で公開 URL を開き、共有ボタン → **ホーム画面に追加** できます。ホーム画面に置くのは LIFEMANAGER 一つです。
+
+自分でサーバーを立てる手順、Supabase、GitHub Pages、ボット向け REST API は、下の「開発者向け」にあります。
+
+## English overview
+
+LIFEMANAGER is a free experimental web app. It keeps a 10-minute daily schedule, long-term projects, and habits (study, workouts, meals, work) in one place. Project and habit logs share one record shape: date, metric name, value, unit, and memo. A habit can be linked to a long project so its logs count toward that project's target. AI clients can connect through one MCP server with OAuth (web Claude / ChatGPT) or a personal `lm_` token (Claude Desktop, Claude Code, Cursor). Write tokens can undo the latest AI change; read-only tokens cannot write. Dates use Asia/Tokyo. There is no paid LIFEMANAGER plan. English conversation in ENGLISHMANAGER uses the user's own Gemini API key, except for the operator account.
+
+- App: https://karasawhatup.github.io/lifemanager/
+- Public introduction (no login): https://karasawhatup.github.io/lifemanager/about/
+- MCP guide: https://karasawhatup.github.io/lifemanager/mcp/
+- Source: https://github.com/karasawhatup/lifemanager
+
+---
+
+# 開発者向け
+
+ここから下は、自分で公開する人、Supabase を用意する人、ボットや MCP を動かす人向けです。製品の説明は上と [紹介ページ](https://karasawhatup.github.io/lifemanager/about/) にあります。
+
+## 自分で公開するとき
+
+1. GitHub のリポジトリで **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする。Actions が止まっている場合は **Settings → Actions → General** で Actions を許可する。
+2. `main` に入ると GitHub Actions がページを公開します。
+3. 公開された URL を開く。このリポジトリの公開先は `https://karasawhatup.github.io/lifemanager/` です。
 4. 下の「Supabase を作る」をやる。
 5. `public/config.js` に Project URL と **anon key** だけを書いて、`main` にコミットする。
 6. Actions の Deploy が終わるのを待って、アプリの **設定** からログインする。
-7. ボットを動かすときだけ、`service_role` キーと自分のユーザー ID をボットの秘密として渡す。GitHub やこのアプリには置かない。
+7. 自分用のボットを REST で動かすときだけ、`service_role` キーと自分のユーザー ID をボットの秘密として渡す。GitHub やこのアプリには置かない。MCP を使う AI には `service_role` を渡しません。
 
 ## 画面
 
@@ -195,393 +262,19 @@ window.LIFEMANAGER_CONFIG = {
 
 入力欄は拡大しないサイズにしてあります。画面上部と下部の安全領域（ノッチ、ホームバー）にも余白を取っています。
 
-## ボットが予定を組むときのルール
+## ボット向け REST API
 
-アプリは予定を「組む」場所ではなく、記録する場所です。組むのはボットです。数字の初期値は設定テーブルに入っています。
-
-- 予定は10分単位。日付は東京のカレンダー日。UTC の日付を使わない（朝9時前の日本は、UTC では前日）。
-- 起床の記録が付いたら、そこから `day_length_hours`（初期値 16）時間ぶんを基本にする。就寝の記録が付いたら、その日はそこで止める。
-- 同じ日の `wake` が複数あるときは、**今以前で一番遅いもの**を起床とする。
-- 家を出る前の準備は `prep_minutes`（初期値 40）。カテゴリは `prep`。余白には数えない。
-- 移動は `travel_times` の分数。初期の目安は家↔早稲田大学が20分、サークルが30分。カテゴリは `travel`。余白には数えない。
-- カテゴリ `buffer` を、移動と準備を除いて1日 `buffer_minutes_per_day`（初期値 120）以上入れる。忙しい日は多めでもよい。
-- 英語は1日 `english_minutes_per_day`（初期値 60）。忙しすぎる日と、修正要望で外す日は除く。
-- 食事は `meal_minutes`（初期値 40）。朝ごはんはなくてよい。食事と食事の間は4時間以上。
-- 風呂は毎日 `bath_minutes`（初期値 30）。乾かす時間を含む。
-- 洗濯は `laundry_interval_days`（初期値 3）日に一度。
-- Todo は A、次に B、次に C。`estimated_minutes` を予定の長さの目安にする。
-- Moodle の課題はカテゴリ `moodle`。
-- `wishes` は小さなやりたいこと。画面からは外したが、表は残っている。毎日全部は入れない。
-- 長期プロジェクトと習慣は予定のブロックではない。`life_logs` を、日付・指標名・数値・単位・メモの形で読む。
-- `change_requests` の `open` を読み、予定を直したあと `bot_response` に文章を書き、`status` を `handled` にする。
-- その日のボットの予定を差し替えるときは、`source=bot` のブロックだけ消してから入れ直す。`source=app`（自分で入れた予定）は残す。
-- 時刻が重ならないように置く。アプリは重なりを禁止しないが、画面には警告を出す。
-
-## ボット向け API
-
-ベース URL は `$SUPABASE_URL/rest/v1/<テーブル名>` です。ボットは **service_role** を使います。この鍵は RLS を通り抜けるので、毎回 `owner_id` を自分で入れてください。入れ忘れると、アプリから見えません。
-
-アプリからの保存は `source` と `created_by` が `app` です。ボットは両方 `bot` にしてください。`created_at` と `updated_at` は自動です。送らなくてよいです。
-
-```bash
-export SUPABASE_URL="https://xxxx.supabase.co"
-export SUPABASE_SERVICE_ROLE_KEY="service_role の鍵。公開しない"
-export OWNER_ID="auth.users の uuid"
-```
-
-以降の例は、すべて次の2つのヘッダーを付けます。
-
-```text
-apikey: $SUPABASE_SERVICE_ROLE_KEY
-Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY
-```
-
-書き込みにはさらに `Content-Type: application/json` と、結果を受け取る `Prefer: return=representation` を付けます。
-
-### schedule_blocks（予定）
-
-| 列 | 内容 |
-| --- | --- |
-| id | uuid。自動 |
-| owner_id | 必須（ボット）。アプリは自動 |
-| date | `YYYY-MM-DD`。東京の日付 |
-| start_time | `HH:MM:SS`。10分単位。`24:00:00` は不可 |
-| end_time | `HH:MM:SS`。10分単位。終わりだけ `24:00:00` 可。開始より後 |
-| title | 1〜500文字 |
-| category | `prep` `class` `club` `travel` `meal` `bath` `laundry` `english` `moodle` `todo` `wish` `free` `buffer` |
-| status | `planned` `done` `skipped`。初期値 `planned` |
-| notes | 任意 |
-| source | `app` または `bot` |
-| created_by | 任意の文字。ボットは `bot` |
-| created_at / updated_at | 自動 |
-
-予定を1件入れる:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/schedule_blocks" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{
-    "owner_id": "'"$OWNER_ID"'",
-    "date": "2026-10-28",
-    "start_time": "09:00:00",
-    "end_time": "10:30:00",
-    "title": "授業",
-    "category": "class",
-    "status": "planned",
-    "notes": "1限",
-    "source": "bot",
-    "created_by": "bot"
-  }'
-```
-
-複数件は、`{...}` の代わりに `[{...},{...}]` を送ります。
-
-その日の予定を読む:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/schedule_blocks?owner_id=eq.$OWNER_ID&date=eq.2026-10-28&order=start_time.asc" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-状態を変える（`id` は挿入の返事に入っている uuid）:
-
-```bash
-curl -s -X PATCH "$SUPABASE_URL/rest/v1/schedule_blocks?id=eq.BLOCK_ID" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{"status":"done"}'
-```
-
-その日のボット予定だけ消して入れ直す:
-
-```bash
-curl -s -X DELETE "$SUPABASE_URL/rest/v1/schedule_blocks?owner_id=eq.$OWNER_ID&date=eq.2026-10-28&source=eq.bot" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Prefer: return=representation"
-```
-
-`source=eq.app` は付けないでください。自分で入れた予定まで消えます。
-
-今日の予定だけ取る短縮:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/today_blocks?order=start_time.asc" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-10分になっていない時刻は、400 と制約名 `schedule_blocks_ten_min` で断られます。終了が開始以前なら `schedule_blocks_order` です。
-
-### todos
-
-| 列 | 内容 |
-| --- | --- |
-| id / owner_id | 予定と同じ |
-| title | 1〜500文字 |
-| rank | `A` `B` `C`。A が最も緊急 |
-| due_date | `YYYY-MM-DD` か null |
-| estimated_minutes | null、または 10〜600 の10の倍数 |
-| status | `open` `done` |
-| notes / source / created_by / created_at / updated_at | 予定と同じ考え方 |
-
-未完了の A を読む:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/todos?owner_id=eq.$OWNER_ID&rank=eq.A&status=eq.open&select=*" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-追加する:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/todos" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{
-    "owner_id": "'"$OWNER_ID"'",
-    "title": "Moodleの小レポートを出す",
-    "rank": "A",
-    "due_date": "2026-10-29",
-    "estimated_minutes": 90,
-    "status": "open",
-    "source": "bot",
-    "created_by": "bot"
-  }'
-```
-
-完了にする:
-
-```bash
-curl -s -X PATCH "$SUPABASE_URL/rest/v1/todos?id=eq.TODO_ID" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{"status":"done"}'
-```
-
-未完了だけ: `GET /rest/v1/open_todos?order=rank.asc`
-
-### wishes（小さなやりたいこと）
-
-| 列 | 内容 |
-| --- | --- |
-| title | 1〜500文字 |
-| category | `restaurant` `karaoke` `game` `shopping` `outing` `other` |
-| notes | 任意 |
-| done | `true` / `false` |
-| その他 | owner_id, source, created_by, created_at, updated_at |
-
-まだのものを読む:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/wishes?owner_id=eq.$OWNER_ID&done=eq.false&select=*" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-追加する:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/wishes" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{
-    "owner_id": "'"$OWNER_ID"'",
-    "title": "一人カラオケ",
-    "category": "karaoke",
-    "done": false,
-    "source": "bot",
-    "created_by": "bot"
-  }'
-```
-
-### wake_sleep_logs（起床・就寝）
-
-| 列 | 内容 |
-| --- | --- |
-| type | `wake` または `sleep` |
-| logged_at | タイムゾーン付きの時刻。例 `2026-10-28T07:10:00+09:00` |
-| notes | 任意 |
-| その他 | owner_id, source, created_by, created_at, updated_at |
-
-直近を読む:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/wake_sleep_logs?owner_id=eq.$OWNER_ID&select=id,type,logged_at,notes&order=logged_at.desc&limit=20" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-今日だけ: `GET /rest/v1/today_wake_sleep?order=logged_at.asc`
-
-ある日だけ（URL では `+` を `%2B` にする）:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/wake_sleep_logs?owner_id=eq.$OWNER_ID&logged_at=gte.2026-10-28T00:00:00%2B09:00&logged_at=lt.2026-10-29T00:00:00%2B09:00&order=logged_at.asc" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-ボットが記録を足すとき:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/wake_sleep_logs" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{
-    "owner_id": "'"$OWNER_ID"'",
-    "type": "wake",
-    "logged_at": "2026-10-28T07:10:00+09:00",
-    "source": "bot",
-    "created_by": "bot"
-  }'
-```
-
-消さずに足していきます。同じ日に何件あっても、今以前で一番遅い `wake` を起床、一番遅い `sleep` を就寝として扱ってください。
-
-### change_requests（修正の要望）
-
-| 列 | 内容 |
-| --- | --- |
-| body | 本人が書いた文章。1〜4000文字 |
-| status | `open` または `handled` |
-| bot_response | ボットの返事。未対応のあいだは null |
-| その他 | owner_id, source, created_by, created_at, updated_at |
-
-未対応を読む:
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/change_requests?owner_id=eq.$OWNER_ID&status=eq.open&order=created_at.asc" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-短縮: `GET /rest/v1/open_change_requests?order=created_at.asc`
-
-対応済みにする:
-
-```bash
-curl -s -X PATCH "$SUPABASE_URL/rest/v1/change_requests?id=eq.REQUEST_ID" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: return=representation" \
-  -d '{"status":"handled","bot_response":"英語を21:10に移し、昼に余白を入れました。"}'
-```
-
-### travel_times（移動）
-
-| 列 | 内容 |
-| --- | --- |
-| from_place | 出発。1〜80文字 |
-| to_place | 到着。出発と同じは不可 |
-| minutes | 1〜1440。10分単位でなくてよい |
-| notes | 任意 |
-| その他 | owner_id, source, created_by, created_at, updated_at |
-
-`(owner_id, from_place, to_place)` は1組だけです。同じ区間は upsert できます。
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/travel_times?owner_id=eq.$OWNER_ID&select=*" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-```bash
-curl -s -X POST "$SUPABASE_URL/rest/v1/travel_times?on_conflict=owner_id,from_place,to_place" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Content-Type: application/json" \
-  -H "Prefer: resolution=merge-duplicates,return=representation" \
-  -d '{
-    "owner_id": "'"$OWNER_ID"'",
-    "from_place": "家",
-    "to_place": "早稲田大学",
-    "minutes": 20,
-    "source": "bot",
-    "created_by": "bot"
-  }'
-```
-
-### settings
-
-1人につき1行です。主キーは `owner_id`。ボットが読む数字の本体です。アプリの設定画面では、同じ数字を **BOTが読む内容** の項目としても扱います。項目を変えると、この列も揃います。ボットがこの列を直接書き換えたときも、項目の内容が揃います。
-
-| 列 | 初期値 | 意味 |
-| --- | --- | --- |
-| display_name | あなた | 画面の名前。新規の行の初期値。すでに入っている名前は変わらない |
-| timezone | Asia/Tokyo | 固定で使ってよい |
-| buffer_minutes_per_day | 120 | 余白の最低分数。移動と準備は含めない |
-| prep_minutes | 40 | 家を出る前の準備 |
-| english_minutes_per_day | 60 | 英語 |
-| meal_minutes | 40 | 食事1回 |
-| bath_minutes | 30 | 風呂 |
-| laundry_interval_days | 3 | 洗濯の間隔 |
-| day_length_hours | 16 | 起床から予定を組む長さ |
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/settings?owner_id=eq.$OWNER_ID&select=*" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-行が無いときは、アプリに一度ログインすると初期値で作られます。
-
-### bot_read_items
-
-ボットが読む項目です。1行が設定画面の1項目です。`builtin_key` がある行は、上の `settings` の列と揃えます。自分で足した項目は `builtin_key` が空です。
-
-| 列 | 内容 |
-| --- | --- |
-| title | 名前。1〜80文字 |
-| value | 内容。1〜500文字。最初の7項目は整数 |
-| unit | 単位。任意。20文字まで |
-| notes | メモ。任意 |
-| builtin_key | `buffer_minutes_per_day` など。自分で足した項目は null |
-| sort_order | 並び |
-| その他 | owner_id, source, created_by, created_at, updated_at |
-
-```bash
-curl -s "$SUPABASE_URL/rest/v1/bot_read_items?owner_id=eq.$OWNER_ID&select=*&order=sort_order.asc" \
-  -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
-```
-
-### 便利なビュー
-
-どれも元の表の RLS を継承します。service_role なら全所有者分が見えるので、運用が1人でも `owner_id` で絞ると安全です。
-
-| ビュー | 中身 |
-| --- | --- |
-| `today_blocks` | 東京の今日の予定 |
-| `today_wake_sleep` | 東京の今日の起床・就寝 |
-| `open_change_requests` | `status=open` |
-| `open_todos` | `status=open` |
+自分用のボットが Supabase の表を直接読み書きする手順は [docs/bot-api.md](docs/bot-api.md) です。MCP でつなぐ AI には、この `service_role` キーを渡しません。
 
 ## 外部の AI からつなぐ（MCP）
 
-Claude、ChatGPT、Cursor など、こちらのボット以外の AI から、予定と ENGLISHMANAGER を読み書きできます。入口は1つです。
+Claude、ChatGPT、Cursor など、MCP に対応した AI から、予定、Todo、長期プロジェクト、習慣、共通の記録、ENGLISHMANAGER の保存済み記録を読み書きできます。入口は1つです。
 
 ```text
 https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp
 ```
 
-AI に渡すのは、設定画面で作る個人トークンだけです。Supabase の `service_role` キーは渡しません。トークンは SHA-256 のハッシュだけを保存し、全文は作ったとき一度だけ表示します。権限は「読むだけ」と「読み書き」です。削除は、AI が `confirm: true` を付けたときだけ動きます。
+ウェブの Claude と ChatGPT は OAuth でつなぎます。Claude Desktop、Claude Code、Cursor は、設定画面で作る個人トークン（`lm_`）を使います。Supabase の `service_role` キーは AI に渡しません。トークンは SHA-256 のハッシュだけを保存し、全文は作ったとき一度だけ表示します。権限は「読むだけ」と「読み書き」です。削除は、AI が `confirm: true` を付けたときだけ動きます。読み書きの直前の1件は戻せます。
 
 手順、Claude / ChatGPT / Cursor の設定例、デプロイに必要な GitHub の秘密は [docs/mcp.md](docs/mcp.md) です。
 
@@ -607,7 +300,7 @@ npm run preview
 
 - ログインできない: 確認メールのリンクをまだ開いていないか、パスワードが違います。ダッシュボードで作ったユーザーは Auto Confirm がオフだと失敗します。Authentication → Users で確認済みにするか、確認メールを開きます。
 - 「メールが未確認」と出る: 届いたリンクを開いてから、もう一度ログインします。
-- 新規登録できない: Authentication の **Allow new users to sign up** がオフです。オンにして、Site URL と Redirect URLs に予定と `/english/` の両方を入れます。
+- 新規登録できない: Authentication の **Allow new users to sign up** がオフです。オンにして、Site URL と Redirect URLs に予定、`/english/`、`/projects/`、`/habits/` を入れます。
 - 会話で自分のキーを求められる: 運営者以外は、ENGLISHMANAGER の **Gemini のキー** に自分の無料キーを保存します。
 - 発音が使えない: 共有の Azure 無料枠は運営者のアカウントだけです。
 - 予定が空のまま: `config.js` の URL と anon key が公開後のページに入っているか、ログインしているかを見ます。ボットが入れた行の `owner_id` が、ログイン中のユーザーと違うとアプリには出ません。
