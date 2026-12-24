@@ -2,9 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { postAccount } from "./account-client";
 import { readConfig } from "./config";
 import { clearDemo, loadDemo, saveDemo, seedBundle } from "./demo";
-import { emptyHomeSummary, homeSummary } from "../supabase/functions/_shared/mcp/tracks-logic";
 import { loadDemoTracks, resetDemoTracks, saveDemoTracks } from "./tracks/demo";
-import { loadHomeSummary } from "./tracks/home";
 import { insertHabit, insertProject } from "./tracks/remote";
 import {
   asBotReadItem,
@@ -20,7 +18,7 @@ import {
 import { DEFAULT_SETTINGS } from "./defaults";
 import { isCategory } from "./labels";
 import { emit, state } from "./state";
-import { normalizeTime, todayTokyo } from "./time";
+import { normalizeTime } from "./time";
 import type {
   BlockStatus,
   Bundle,
@@ -277,17 +275,7 @@ async function loadLive(): Promise<Result> {
   }
   await loadMcpTokens();
   state.connected = true;
-  await refreshHomeTracks();
   return { ok: true };
-}
-
-async function refreshHomeTracks(): Promise<void> {
-  try {
-    state.homeTracks = await loadHomeSummary(state.mode === "live" ? supabase : null, state.mode);
-  } catch (err) {
-    console.error(err);
-    state.homeTracks = emptyHomeSummary();
-  }
 }
 
 async function ensureSettings(): Promise<Result> {
@@ -367,7 +355,6 @@ async function bootInner(): Promise<void> {
     applyBundle(loadDemo());
     state.mode = "demo";
     state.connected = true;
-    await refreshHomeTracks();
     state.booting = false;
     state.pendingAutoScroll = true;
     emit();
@@ -400,7 +387,6 @@ async function bootInner(): Promise<void> {
       state.mcpTokens = [];
       state.mcpFreshToken = null;
       state.mcpNotice = null;
-      state.homeTracks = emptyHomeSummary();
       emit();
       return;
     }
@@ -492,15 +478,13 @@ export async function signOut(): Promise<void> {
   state.mcpTokens = [];
   state.mcpFreshToken = null;
   state.mcpNotice = null;
-  state.homeTracks = emptyHomeSummary();
 }
 
 export function resetDemoData(): void {
   clearDemo();
   applyBundle(seedBundle());
   saveDemo(bundleFromState());
-  const fresh = resetDemoTracks();
-  state.homeTracks = homeSummary(fresh.projects, fresh.milestones, fresh.habits, fresh.logs, todayTokyo());
+  resetDemoTracks();
 }
 
 type BlockInput = {
@@ -788,7 +772,6 @@ export async function convertWish(id: string, kind: "habit" | "project"): Promis
   }
   const done = await setWishDone(id, true);
   if (!done.ok) return done;
-  await refreshHomeTracks();
   return { ok: true };
 }
 

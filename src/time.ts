@@ -21,20 +21,21 @@ export type TokyoParts = {
   weekday: string;
 };
 
+const TOKYO_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  weekday: "short",
+  hourCycle: "h23",
+});
+
 export function tokyoParts(date = new Date()): TokyoParts {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    weekday: "short",
-    hourCycle: "h23",
-  });
   const out: Record<string, string> = {};
-  for (const part of fmt.formatToParts(date)) {
+  for (const part of TOKYO_PARTS.formatToParts(date)) {
     if (part.type !== "literal") out[part.type] = part.value;
   }
   let hour = out.hour ?? "00";

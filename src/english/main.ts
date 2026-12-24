@@ -1,5 +1,4 @@
-import "@fontsource/roboto/400.css";
-import "@fontsource/roboto/500.css";
+import "./fonts-roboto.css";
 import "./styles.css";
 import { boot, reloadSilent } from "./api";
 import { state, subscribe } from "./state";

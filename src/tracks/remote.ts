@@ -300,6 +300,13 @@ export async function removeMilestone(sb: SupabaseClient, id: string): Promise<T
   return { ok: true, data: true };
 }
 
+export async function removeMilestones(sb: SupabaseClient, ids: string[]): Promise<TrackResult<true>> {
+  if (ids.length === 0) return { ok: true, data: true };
+  const { error } = await sb.from("project_milestones").delete().in("id", ids);
+  if (error) return fail(error);
+  return { ok: true, data: true };
+}
+
 function withoutHabitExtras<T extends Record<string, unknown>>(input: T): T {
   const next = { ...input };
   delete next.content;

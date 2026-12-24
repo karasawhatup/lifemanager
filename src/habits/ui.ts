@@ -118,8 +118,9 @@ function list(): string {
     : tracks.mode === "demo"
       ? `<p class="banner">デモです。この端末の中だけに保存されます。</p>`
       : "";
-  const cards = ordered.map((habit) => habitCard(habit, today, uncheckedIds.has(habit.id))).join("");
-  const rest = paused.length ? `<p class="kicker">休止中</p>${paused.map((habit) => habitCard(habit, today, false)).join("")}` : "";
+  const grouped = groupHabitLogs();
+  const cards = ordered.map((habit) => habitCard(habit, today, uncheckedIds.has(habit.id), grouped.get(habit.id) ?? [])).join("");
+  const rest = paused.length ? `<p class="kicker">休止中</p>${paused.map((habit) => habitCard(habit, today, false, grouped.get(habit.id) ?? [])).join("")}` : "";
   const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、内容、曜日、目標時間、1日に掛ける時間、連続日数がここに残ります。</p>` : "";
   return `${banner}${extrasBanner()}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
     <p class="supporting">習慣ごとに、内容、日ごとまたは週ごとの時間、1日に掛ける時間、行う曜日を置きます。記録は日付と時間で残り、連続日数と合計時間に入ります。</p>
@@ -127,9 +128,20 @@ function list(): string {
     ${tracks.mode === "live" ? `<button type="button" class="btn" data-action="sign-out">ログアウト</button>` : ""}`;
 }
 
-function habitCard(habit: HabitTask, today: string, unchecked: boolean): string {
-  const stats = habitStats(habit, tracks.logs, today);
-  const dates = checkedDates(tracks.logs, habit.id);
+function groupHabitLogs(): Map<string, typeof tracks.logs> {
+  const grouped = new Map<string, typeof tracks.logs>();
+  for (const log of tracks.logs) {
+    if (!log.habit_id) continue;
+    const list = grouped.get(log.habit_id);
+    if (list) list.push(log);
+    else grouped.set(log.habit_id, [log]);
+  }
+  return grouped;
+}
+
+function habitCard(habit: HabitTask, today: string, unchecked: boolean, logs: typeof tracks.logs): string {
+  const stats = habitStats(habit, logs, today);
+  const dates = checkedDates(logs, habit.id);
   const project = tracks.projects.find((row) => row.id === habit.project_id);
   const state = habit.status === "paused" ? "休止" : unchecked ? "今日はまだ" : dates.has(today) ? "今日は記録済み" : scheduleLabel(habit.weekdays);
   return `<button type="button" class="link-card" data-action="open" data-id="${esc(habit.id)}">
@@ -142,14 +154,13 @@ function habitCard(habit: HabitTask, today: string, unchecked: boolean): string 
 
 function detail(habit: HabitTask): string {
   const today = todayTokyo();
-  const stats = habitStats(habit, tracks.logs, today);
-  const dates = checkedDates(tracks.logs, habit.id);
+  const habitLogRows = groupHabitLogs().get(habit.id) ?? [];
+  const stats = habitStats(habit, habitLogRows, today);
+  const dates = checkedDates(habitLogRows, habit.id);
   const project = tracks.projects.find((row) => row.id === habit.project_id);
   const checked = dates.has(today);
   const scheduled = isScheduled(habit.weekdays, today);
-  const logs = tracks.logs
-    .filter((row) => row.habit_id === habit.id)
-    .sort((a, b) => b.logged_on.localeCompare(a.logged_on) || a.created_at.localeCompare(b.created_at));
+  const logs = [...habitLogRows].sort((a, b) => b.logged_on.localeCompare(a.logged_on) || a.created_at.localeCompare(b.created_at));
   const plugin = resolvePlugin(recordPlugins, habitTarget(habit));
   const groups = groupRecords(logs).slice(0, 12);
   const history = groups
