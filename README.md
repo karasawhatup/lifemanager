@@ -2,46 +2,66 @@
 
 限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャー
 
-A free, AI-friendly life manager (MCP-native) for people with clear goals and limited time—combining 10-minute scheduling, long-term projects (Long Project), and daily habits (Habit Task: study, workouts, meals, work) in one unified record format so AI agents (Claude, ChatGPT, Cursor, etc.) can log, schedule, and review progress across all areas, with undoable AI edits and read-only tokens.
+無料・メール登録だけで始められます。LIFEMANAGER 自体に有料プランはありません。
 
 公開アプリ: [https://karasawhatup.github.io/lifemanager/](https://karasawhatup.github.io/lifemanager/)  
 紹介ページ（ログイン不要）: [https://karasawhatup.github.io/lifemanager/about/](https://karasawhatup.github.io/lifemanager/about/)  
 AI 接続の案内: [https://karasawhatup.github.io/lifemanager/mcp/](https://karasawhatup.github.io/lifemanager/mcp/)
 
-時刻の基準は **Asia/Tokyo** です。表示も保存の日付も、日本時間です。実験公開で、メールアドレスがあれば登録できます。LIFEMANAGER 自体に有料プランはありません。
+予定、資格勉強、筋トレが別々のアプリに分かれていると、AI はそれらをまとめて振り返れません。LIFEMANAGER は、10分単位の予定、長期プロジェクト、習慣を1か所に残し、Claude や ChatGPT などの AI が横断して予定を組み、記録し、進捗を見られるようにします。
+
+たとえば、AI にこう頼めます。
+
+- 「仕事終わりの空き時間に資格勉強60分と筋トレ40分を入れて」
+- 「今週の勉強と筋トレの進捗を横断して振り返って」
+- 「今日の予定を、習慣の残り時間に合わせて組み直して」
 
 ## どんな人向けか
 
-主に、忙しい社会人・専門職など、目標がはっきりしていて時間が限られている人です。仕事、資格の勉強、筋トレ、習慣を、普段使っている AI と一緒にまとめて管理したい人向けです。学生など、同じ条件の人も使えます。
+- 仕事の合間に資格勉強や筋トレを続けたいが、予定・タスク・記録が別アプリに散らばっている
+- 普段使っている Claude や ChatGPT に、予定調整から進捗の振り返りまでまとめて任せたい
+- 限られた時間で目標を達成したい社会人・専門職。同じ条件の学生などにも使えます
 
 ## できること
 
+### ① 予定・目標・習慣を1つにまとめる
+
 - **予定（Schedule）**: 1日を10分単位で見ます。起床・就寝、予定の完了、移動時間、Todo（A / B / C）、修正の要望を残します。
 - **長期プロジェクト（Long Project）**: 資格や学期などの目標、達成期間、合計時間、スキルツリー、節目、記録、振り返りを残します。
-- **習慣（Habit Task）**: 学習、筋トレ、食事、バイト、自由なくり返しを残します。内容、曜日、日ごとまたは週ごとの目標時間、1日に掛ける時間、連続日数、合計時間、日付ごとの記録があります。学習と筋トレは専用の入力です。
-- **共通の記録形式**: 長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。種類ごとに表を分けません。
+- **習慣（Habit Task）**: 資格勉強・筋トレ・仕事・食事などの習慣（バイトや自由な項目にも対応）を残します。内容、曜日、日ごとまたは週ごとの目標時間、1日に掛ける時間、連続日数、合計時間、日付ごとの記録があります。学習と筋トレは専用の入力です。
+- **共通の記録形式**: 長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。データ形式を1つに統一しているため、AIが分野をまたいでそのまま集計・振り返りできます。
 - **習慣と長期プロジェクトのつながり**: 習慣を1つの長期プロジェクトに付けると、その習慣の記録がプロジェクトの目標（同じ指標名と単位）と合計時間に入ります。
 - **拡張できるプラグイン**: 学習と筋トレの入力はプラグインです。外すとふつうの記録に戻ります。足し方は [docs/plugins.md](docs/plugins.md) です。
-- **MCP**: Claude、ChatGPT、Cursor など、MCP に対応した AI が、予定・Todo・長期プロジェクト・習慣・共通記録・ENGLISHMANAGER の保存済み記録を読み書きできます。ウェブの Claude / ChatGPT は OAuth、Claude Desktop / Claude Code / Cursor は設定画面で作る個人トークン（`lm_` で始まる文字列）です。
-- **取り消しと読むだけ**: 読み書きの AI 変更は、設定の **直前の AI の変更を戻す**、または MCP の `undo_last_change` で直前の1件を戻せます。読むだけのトークンでは書き込めません。
-- **ENGLISHMANAGER**: 同じアプリの中で、会話、発音、表現、教材、質問、英作文、課題を残します。会話は原則として自分の Gemini API キー（BYOK）です。
 
-データは [Supabase](https://supabase.com) に置きます。表には Row Level Security があり、ログインした本人の行だけが見えます。公開ページの `config.js` に入る anon key では、他人の予定は読めません。
+### ② AI（MCP）に安全に任せる
 
-## ほかの道具との違い
+- Claude、ChatGPT、Cursor など、MCP に対応した AI が、予定・Todo・長期プロジェクト・習慣・共通記録・ENGLISHMANAGER の保存済み記録を読み書きできます。
+- ウェブの Claude / ChatGPT は OAuth、Claude Desktop / Claude Code / Cursor は設定画面で作る個人トークン（`lm_` で始まる文字列）です。
+- 読み書きの AI 変更は、設定の **直前の AI の変更を戻す**、または MCP の `undo_last_change` で直前の1件を戻せます。一度に複数の予定や記録を追加した場合は、最後の1件だけ元に戻せます。読むだけのトークンでは書き込めません。
+- 現在の利用上限は、1分あたり60回・1日あたり300回（日本時間）です。
+
+### ③ 英語学習（ENGLISHMANAGER）
+
+- 同じアプリの中で、会話、発音、表現、教材、質問、英作文、課題を残します。会話は原則として自分の Gemini API キー（BYOK）です。
+
+データは [Supabase](https://supabase.com) に置きます。ログインした本人のデータだけが見えます。公開ページの `config.js` に入る anon key では、他人の予定は読めません。
+
+時刻の基準は **Asia/Tokyo** です。表示も保存の日付も、日本時間です。実験公開です。
+
+## 既存ツールとの違い（Todoist / Habitify / Google Calendar）
 
 比較は、各製品の公開されている主な用途と、2026年12月時点で確認できる公式の AI 接続に基づきます。
 
 | 項目 | LIFEMANAGER | Todoist | Habitify | Google Calendar |
 | --- | --- | --- | --- | --- |
 | 主な用途 | 10分単位の予定、長期プロジェクト、習慣を1つのアプリで扱う | タスクとプロジェクト | 習慣の記録 | カレンダーの予定 |
-| 10分単位の1日の予定 | ある | タスクが中心。10分単位の生活タイムラインではない | 習慣が中心 | 予定はある。起床・就寝や10分単位の生活記録が中心ではない |
-| 長期プロジェクト | 目標、期間、スキルツリー、節目 | プロジェクトとタスク | 習慣が中心 | 予定が中心 |
-| 習慣 | 学習、筋トレ、食事、バイトなど | くり返しタスクで近いことはできる | 習慣トラッカー | くり返し予定で近いことはできる |
+| 10分単位の1日の予定 | ある | タスクが中心 | 習慣が中心 | 予定が中心 |
+| 長期プロジェクト | 目標、期間、スキルツリー、節目 | プロジェクトとタスク | —（用途が異なるため非対象） | —（用途が異なるため非対象） |
+| 習慣 | 資格勉強・筋トレ・仕事・食事など | くり返しタスクで近いことはできる | 習慣トラッカー | くり返し予定で近いことはできる |
 | 領域をまたぐ共通の記録形式 | 日付・指標名・数値・単位・メモ | タスクが中心 | 習慣ログが中心 | 予定が中心 |
-| 習慣の記録を長期目標へ合計 | 習慣をプロジェクトに付けると合計される | この比較の対象外 | この比較の対象外 | この比較の対象外 |
+| 習慣の記録を長期目標へ合計 | 習慣をプロジェクトに付けると合計される | —（用途が異なるため非対象） | —（用途が異なるため非対象） | —（用途が異なるため非対象） |
 | AI からの横断レビュー | 1つの MCP で予定・Todo・長期プロジェクト・習慣・英語学習の保存記録を扱う | 公式 MCP あり。対象はタスクとプロジェクト | 公式の Habitify MCP あり。対象は習慣 | 公式 Calendar MCP あり。対象はカレンダー予定 |
-| AI 変更の取り消し | 直前の AI 書き込みを1件戻せる | この比較では、同じ「直前の1件を戻す」機能は確認していない | 同左 | 同左 |
+| AI 変更の取り消し | 直前の AI 書き込みを1件戻せる | —（同等機能は未確認） | —（同等機能は未確認） | —（同等機能は未確認） |
 | 読むだけのトークン | 設定画面で「読むだけ」を選べる | 接続時に Read-only を選べる | 製品による | OAuth の権限による |
 | 料金 | 実験公開。アプリ自体は無料。会話は原則 BYOK | 無料枠と有料プラン | 無料枠と有料プラン | Google アカウントで利用 |
 
@@ -60,7 +80,9 @@ iPhone では Safari で公開 URL を開き、共有ボタン → **ホーム�
 
 ## English overview
 
-LIFEMANAGER is a free experimental web app. It keeps a 10-minute daily schedule, long-term projects, and habits (study, workouts, meals, work) in one place. Project and habit logs share one record shape: date, metric name, value, unit, and memo. A habit can be linked to a long project so its logs count toward that project's target. AI clients can connect through one MCP server with OAuth (web Claude / ChatGPT) or a personal `lm_` token (Claude Desktop, Claude Code, Cursor). Write tokens can undo the latest AI change; read-only tokens cannot write. Dates use Asia/Tokyo. There is no paid LIFEMANAGER plan. English conversation in ENGLISHMANAGER uses the user's own Gemini API key, except for the operator account.
+A free, AI-friendly life manager (MCP-native) for people with clear goals and limited time—combining 10-minute scheduling, long-term projects (Long Project), and daily habits (Habit Task: study, workouts, meals, work) in one unified record format so AI agents (Claude, ChatGPT, Cursor, etc.) can log, schedule, and review progress across all areas, with undoable AI edits and read-only tokens.
+
+LIFEMANAGER is a free experimental web app. When schedules, study, and workouts live in separate apps, AI cannot review them together. Project and habit logs share one record shape: date, metric name, value, unit, and memo. A habit can be linked to a long project so its logs count toward that project's target. AI clients can connect through one MCP server with OAuth (web Claude / ChatGPT) or a personal `lm_` token (Claude Desktop, Claude Code, Cursor). Write tokens can undo the latest AI change; read-only tokens cannot write. Dates use Asia/Tokyo. There is no paid LIFEMANAGER plan. English conversation in ENGLISHMANAGER uses the user's own Gemini API key, except for the operator account.
 
 - App: https://karasawhatup.github.io/lifemanager/
 - Public introduction (no login): https://karasawhatup.github.io/lifemanager/about/
@@ -142,7 +164,7 @@ LIFEMANAGER is a free experimental web app. It keeps a 10-minute daily schedule,
    - **Confirm email** をオン。登録した人は、届いたリンクを開いてからログインする。
 9. **Authentication → URL Configuration**。
    - Site URL: `https://karasawhatup.github.io/lifemanager/`
-   - Redirect URLs に次の2つを追加する。
+   - Redirect URLs に次の4つを追加する。
      - `https://karasawhatup.github.io/lifemanager/`
      - `https://karasawhatup.github.io/lifemanager/english/`
      - `https://karasawhatup.github.io/lifemanager/projects/`
