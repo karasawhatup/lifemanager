@@ -28,6 +28,10 @@ test("oauth pages are Japanese GitHub Pages documents without secrets", () => {
   assert.doesNotMatch(AUTHORIZE_HTML, /supabaseAnonKey/);
   assert.match(HELP_HTML, /LIFEMANAGER MCP/);
   assert.match(HELP_HTML, /service_role キーは使いません/);
+  assert.match(HELP_HTML, /長期プロジェクト/);
+  assert.match(HELP_HTML, /習慣/);
+  assert.doesNotMatch(HELP_HTML, /予定と ENGLISHMANAGER/);
+  assert.doesNotMatch(HELP_HTML, /noindex/);
   assert.doesNotMatch(HELP_HTML, /eyJ/);
 });
 
@@ -56,6 +60,7 @@ test("authorize query parsing keeps oauth fields and maps Japanese errors", () =
 
 test("the service worker does not treat the oauth pages as the schedule app", () => {
   assert.match(SW, /\\\/mcp/);
+  assert.match(SW, /\\\/about/);
   assert.match(AUTHORIZE_HTML, /noindex/);
   assert.doesNotMatch(AUTHORIZE_HTML, /rel="manifest"/);
 });

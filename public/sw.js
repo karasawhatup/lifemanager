@@ -2,7 +2,7 @@
    Bump CACHE when the offline shell should reset.
    english-study-* belonged to the old /english/-only worker. Delete those caches
    so a returning browser does not keep a separate app shell. */
-const CACHE = "lifemanager-v6";
+const CACHE = "lifemanager-v7";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -100,6 +100,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (/\/mcp(\/|$)/.test(url.pathname)) return;
+  if (/\/about(\/|$)/.test(url.pathname)) return;
 
   const isNavigation = request.mode === "navigate";
   const isConfig = url.pathname.endsWith("/config.js");
