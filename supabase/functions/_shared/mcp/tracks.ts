@@ -491,11 +491,13 @@ export const trackTools: Tool[] = [
         listOwned(ctx, "habit_tasks", [eq("project_id", projectId)], [{ column: "created_at", ascending: true }], 50),
         listOwned(ctx, "life_logs", [eq("project_id", projectId)], [{ column: "logged_on", ascending: false }], 500),
       ]);
-      const habitLogs: Row[] = [];
-      for (const habit of habits) {
-        const rows = await listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 500);
-        habitLogs.push(...rows);
-      }
+      const habitLogs = (
+        await Promise.all(
+          habits.map((habit) =>
+            listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 500),
+          ),
+        )
+      ).flat();
       const logs = [...projectLogs, ...habitLogs].map(asLog);
       const progress = projectProgress({
         project: asProject(project),
@@ -1100,10 +1102,13 @@ export const trackTools: Tool[] = [
       });
       const logs = await listOwned(ctx, "life_logs", [eq("project_id", projectId)], [{ column: "logged_on", ascending: false }], 500);
       const habits = await listOwned(ctx, "habit_tasks", [eq("project_id", projectId)], [], 50);
-      const habitLogs: Row[] = [];
-      for (const habit of habits) {
-        habitLogs.push(...await listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 500));
-      }
+      const habitLogs = (
+        await Promise.all(
+          habits.map((habit) =>
+            listOwned(ctx, "life_logs", [eq("habit_id", String(habit.id))], [{ column: "logged_on", ascending: false }], 500),
+          ),
+        )
+      ).flat();
       return ok({
         entry: row,
         total_time: projectTimeSpent({

@@ -15,6 +15,7 @@ import {
   removeHabit,
   removeLogs,
   removeMilestone,
+  removeMilestones,
   removeProject,
 } from "./remote";
 import type { HabitInput, HabitTask, LifeLog, LogInput, LongProject, Milestone, MilestoneInput, ProjectInput, TrackBundle } from "./types";
@@ -317,9 +318,9 @@ export async function deleteMilestone(id: string): Promise<string | null> {
   }
   if (tracks.mode !== "demo") {
     const children = [...ids].filter((item) => item !== id);
-    for (const child of children) {
-      const removed = await removeMilestone(client(), child);
-      if (!removed.ok) return removed.error;
+    if (children.length) {
+      const removedChildren = await removeMilestones(client(), children);
+      if (!removedChildren.ok) return removedChildren.error;
     }
     const removed = await removeMilestone(client(), id);
     if (!removed.ok) return removed.error;

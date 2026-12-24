@@ -1,5 +1,4 @@
 import { todayTokyo } from "./time";
-import type { HomeSummary } from "./tracks/home";
 import type {
   ChangeRequest,
   ScheduleBlock,
@@ -50,7 +49,6 @@ export const state = {
   authMode: "login" as "login" | "signup",
   authNotice: null as string | null,
   toast: null as string | null,
-  homeTracks: null as HomeSummary | null,
 };
 
 export function subscribe(fn: Listener): () => void {
