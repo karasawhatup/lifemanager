@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.karasawhatup/lifemanager",
+  "title": "LIFEMANAGER",
+  "description": "Plan schedules, tasks, long-term projects, and daily habits with AI.",
+  "version": "1.0.0",
+  "websiteUrl": "https://karasawhatup.github.io/lifemanager/mcp/",
+  "repository": {
+    "url": "https://github.com/karasawhatup/lifemanager",
+    "source": "github",
+    "id": "1435829309"
+  },
+  "icons": [
+    {
+      "src": "https://karasawhatup.github.io/lifemanager/icons/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    },
+    {
+      "src": "https://karasawhatup.github.io/lifemanager/icons/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional personal token as Bearer lm_... Web Claude and ChatGPT can use OAuth instead. Create the token in LIFEMANAGER settings.",
+          "isRequired": false,
+          "isSecret": true,
+          "placeholder": "Bearer lm_..."
+        }
+      ]
+    }
+  ]
+}

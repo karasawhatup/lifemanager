@@ -51,7 +51,7 @@ function stampArgs(args: Json, now: Date): string {
 export const lifeTools: Tool[] = [
   {
     name: "list_todos",
-    description: "Todo を読む。rank の A が最も緊急。 / List todos. Rank A is the most urgent.",
+    description: "タスク管理の入口。やることを確認したい、緊急な用事は何か、と聞かれたら呼ぶ。rank の A が最も緊急。長期目標は list_long_projects、習慣は list_habits。 / Entry point for tasks. Call when asked what to do or what is urgent. Rank A is most urgent. Use list_long_projects for long-term goals and list_habits for repeating habits.",
     scope: "read",
     inputSchema: schema(
       {
@@ -77,7 +77,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_todo",
-    description: "Todo を1件読む。 / Get one todo.",
+    description: "Todo を1件読む。id が分かっているとき。一覧は list_todos。 / Get one todo by id. Use list_todos to find ids.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -86,7 +86,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "create_todo",
-    description: `Todo を追加する。所要時間は10分単位。${MARK} / Create a todo. Estimated minutes are multiples of 10.`,
+    description: `新しいタスクを追加したいときに呼ぶ。所要時間は10分単位。予定の時間枠に置くときは create_schedule_block。${MARK} / Call when the user wants to add a task. Estimated minutes are multiples of 10. Use create_schedule_block to place it on the day's timeline.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -114,7 +114,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "update_todo",
-    description: "Todo を更新する。渡した項目だけ変わる。 / Update a todo. Only the fields you send change.",
+    description: "既存の Todo の題名・優先度・期限・所要時間を直したいときに呼ぶ。渡した項目だけ変わる。完了だけなら complete_todo。 / Call to edit an existing todo's title, rank, due date, or minutes. Only sent fields change. Use complete_todo to mark it done.",
     scope: "write",
     inputSchema: schema(
       {
@@ -143,7 +143,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "complete_todo",
-    description: "Todo を完了にする。 / Mark a todo done.",
+    description: "タスクが終わった、済んだ、と報告されたときに呼ぶ。予定ブロックの完了は complete_schedule_block。 / Call when the user says a task is finished. Use complete_schedule_block for a schedule block.",
     scope: "write",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -152,7 +152,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "delete_todo",
-    description: "Todo を削除する。confirm が true のときだけ消える。 / Delete a todo only when confirm is true.",
+    description: "Todo を消したいときに呼ぶ。confirm が true のときだけ消える。直前の削除を戻すなら undo_last_change。 / Call to delete a todo. confirm must be true. Use undo_last_change to revert the latest delete.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -162,7 +162,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "list_schedule_blocks",
-    description: "ある日の予定を、開始時刻の順に読む。日付は東京のカレンダー日。 / List schedule blocks for one Tokyo date, ordered by start time.",
+    description: "ある日の予定一覧を見たいときに呼ぶ。日付は東京のカレンダー日。予定を組む・空き時間を探すときは先に get_schedule_plan。 / Call to list one Tokyo day's schedule blocks. To plan the day or find free slots, call get_schedule_plan first.",
     scope: "read",
     inputSchema: schema({ date: dateProp, limit: limitProp }, ["date"]),
     async handle(args, ctx) {
@@ -179,7 +179,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_schedule_block",
-    description: "予定を1件読む。 / Get one schedule block.",
+    description: "予定を1件読む。id が分かっているとき。その日の一覧は list_schedule_blocks。 / Get one schedule block by id. Use list_schedule_blocks for a day's list.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -188,7 +188,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "create_schedule_block",
-    description: `予定を追加する。開始と終了は10分単位。終了だけ 24:00 を使える。${MARK} / Create a schedule block. Times are 10-minute steps. Only the end may be 24:00.`,
+    description: `予定を時間枠に入れたいときに呼ぶ。開始と終了は10分単位。終了だけ 24:00 を使える。一日全体を組む前に get_schedule_plan で空きを確認する。${MARK} / Call to add a timed schedule block. Times are 10-minute steps. Only the end may be 24:00. Check free slots with get_schedule_plan before filling a whole day.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -219,7 +219,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "update_schedule_block",
-    description: "予定を更新する。時刻を変えるときは開始と終了を両方送る。 / Update a schedule block. Send both times when changing either.",
+    description: "既存の予定の時刻・題名・カテゴリを動かしたいときに呼ぶ。時刻を変えるときは開始と終了を両方送る。 / Call to move or edit an existing schedule block. Send both start and end times when changing either.",
     scope: "write",
     inputSchema: schema(
       {
@@ -249,7 +249,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "complete_schedule_block",
-    description: "予定を完了にする。 / Mark a schedule block done.",
+    description: "その予定ができた、と報告されたときに呼ぶ。Todo の完了は complete_todo。 / Call when the user says a scheduled block is done. Use complete_todo for a task.",
     scope: "write",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -258,7 +258,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "delete_schedule_block",
-    description: "予定を1件削除する。confirm が true のときだけ消える。その日の予定をまとめては消さない。 / Delete one schedule block only when confirm is true.",
+    description: "予定を1件消したいときに呼ぶ。confirm が true のときだけ消える。その日の予定をまとめては消さない。 / Call to delete one schedule block. confirm must be true. This does not clear the whole day.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -268,7 +268,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "list_wishes",
-    description: "小さなやりたいことを読む。 / List wishes.",
+    description: "小さなやりたいこと（旧 wishes）を読む。日常の習慣は list_habits、長期目標は list_long_projects。画面からは外したが表は残っている。 / List leftover wish items. Use list_habits for daily habits and list_long_projects for long-term goals. The wishes table remains after the UI moved on.",
     scope: "read",
     inputSchema: schema(
       {
@@ -291,7 +291,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_wish",
-    description: "やりたいことを1件読む。 / Get one wish.",
+    description: "小さなやりたいことを1件読む。習慣や長期プロジェクトではない。 / Get one leftover wish. This is not a habit or a long project.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -300,7 +300,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "create_wish",
-    description: `やりたいことを追加する。${MARK} / Create a wish.`,
+    description: `小さなやりたいことを追加する。くり返す学習・筋トレは create_habit、長期目標は create_long_project。${MARK} / Create a leftover wish. Use create_habit for repeating study or workouts, and create_long_project for a long-term goal.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -324,7 +324,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "update_wish",
-    description: "やりたいことを更新する。 / Update a wish.",
+    description: "小さなやりたいことを更新する。習慣や長期プロジェクトの更新ではない。 / Update a leftover wish. This does not update a habit or a long project.",
     scope: "write",
     inputSchema: schema(
       {
@@ -348,7 +348,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "complete_wish",
-    description: "やりたいことを済ませたことにする。 / Mark a wish done.",
+    description: "小さなやりたいことを済ませたことにする。Todo の完了は complete_todo。 / Mark a leftover wish done. Use complete_todo for a task.",
     scope: "write",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -357,7 +357,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "delete_wish",
-    description: "やりたいことを削除する。confirm が true のときだけ消える。 / Delete a wish only when confirm is true.",
+    description: "小さなやりたいことを削除する。confirm が true のときだけ消える。 / Delete a leftover wish only when confirm is true.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -367,7 +367,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "list_wake_sleep",
-    description: "起床と就寝の記録を新しい順に読む。date を付けるとその東京の日だけ。 / List wake and sleep logs, newest first. Pass date for one Tokyo day.",
+    description: "何時に起きた・寝たかを確認したいときに呼ぶ。date を付けるとその東京の日だけ。予定全体は get_schedule_plan。 / Call to check wake and sleep times. Pass date for one Tokyo day. Use get_schedule_plan for the full day plan.",
     scope: "read",
     inputSchema: schema({ date: dateProp, limit: limitProp }, []),
     async handle(args, ctx) {
@@ -384,7 +384,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_wake_sleep",
-    description: "起床または就寝の記録を1件読む。 / Get one wake or sleep log.",
+    description: "起床または就寝の記録を1件読む。一覧は list_wake_sleep。 / Get one wake or sleep log. Use list_wake_sleep for the list.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -393,7 +393,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "log_wake_sleep",
-    description: `起床または就寝を記録する。logged_at を省略すると今。タイムゾーンが無ければ東京。未来は記録できない。${MARK} / Log wake or sleep. Omit logged_at for now. A missing offset means Tokyo. Future times are rejected.`,
+    description: `起きた、寝た、と報告されたときに呼ぶ。logged_at を省略すると今。タイムゾーンが無ければ東京。未来は記録できない。${MARK} / Call when the user says they woke up or went to sleep. Omit logged_at for now. A missing offset means Tokyo. Future times are rejected.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -416,7 +416,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "update_wake_sleep",
-    description: "起床または就寝の記録を更新する。 / Update a wake or sleep log.",
+    description: "起床または就寝の時刻を直したいときに呼ぶ。 / Call to correct a wake or sleep time.",
     scope: "write",
     inputSchema: schema(
       {
@@ -438,7 +438,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "delete_wake_sleep",
-    description: "起床または就寝の記録を削除する。confirm が true のときだけ消える。 / Delete a wake or sleep log only when confirm is true.",
+    description: "誤った起床・就寝の記録を消したいときに呼ぶ。confirm が true のときだけ消える。 / Call to delete a mistaken wake or sleep log. confirm must be true.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -448,7 +448,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "list_change_requests",
-    description: "予定変更の要望を読む。省略すると未対応（open）だけ。返事は reply_change_request。 / List change requests. Defaults to open. Reply with reply_change_request.",
+    description: "予定を変えてほしい、という本人の要望を読む。省略すると未対応だけ。返事は reply_change_request。予定そのものは get_schedule_plan。 / List the owner's schedule-change requests. Defaults to open. Reply with reply_change_request. Use get_schedule_plan for the schedule itself.",
     scope: "read",
     inputSchema: schema(
       {
@@ -467,7 +467,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_change_request",
-    description: "変更要望を1件読む。 / Get one change request.",
+    description: "予定変更の要望を1件読む。一覧は list_change_requests。 / Get one schedule-change request. Use list_change_requests for the list.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -476,7 +476,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "reply_change_request",
-    description: "未対応の変更要望に返事を書き、status を handled にする。対応済みには上書きしない。 / Reply to an open change request and mark it handled. Does not overwrite a handled request.",
+    description: "予定を直したあと、未対応の変更要望に返事を書いて handled にする。対応済みには上書きしない。予定の書き換え自体は update_schedule_block など。 / After adjusting the schedule, reply to an open change request and mark it handled. Does not overwrite a handled request. Edit blocks with update_schedule_block.",
     scope: "write",
     inputSchema: schema(
       {
@@ -498,7 +498,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "list_travel_times",
-    description: "場所から場所への移動分数を読む。 / List travel times.",
+    description: "場所から場所へ何分かかるかを確認したいときに呼ぶ。予定を組むときは get_schedule_plan にも含まれる。 / Call to check travel minutes between places. get_schedule_plan also includes these when planning a day.",
     scope: "read",
     inputSchema: schema({ limit: limitProp }, []),
     async handle(args, ctx) {
@@ -515,7 +515,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_travel_time",
-    description: "移動時間を1件読む。 / Get one travel time.",
+    description: "移動時間を1件読む。一覧は list_travel_times。 / Get one travel time. Use list_travel_times for the list.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -524,7 +524,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "create_travel_time",
-    description: `移動時間を追加する。同じ区間があるときは update_travel_time を使う。${MARK} / Create a travel time. If the route exists, update it instead.`,
+    description: `新しい区間の移動分数を登録したいときに呼ぶ。同じ区間があるときは update_travel_time。${MARK} / Call to add travel minutes for a new route. If the route exists, use update_travel_time.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -557,7 +557,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "update_travel_time",
-    description: "移動時間を更新する。 / Update a travel time.",
+    description: "既存の区間の移動分数を直したいときに呼ぶ。 / Call to correct travel minutes for an existing route.",
     scope: "write",
     inputSchema: schema(
       {
@@ -586,7 +586,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "delete_travel_time",
-    description: "移動時間を削除する。confirm が true のときだけ消える。 / Delete a travel time only when confirm is true.",
+    description: "不要になった区間の移動時間を消したいときに呼ぶ。confirm が true のときだけ消える。 / Call to delete a travel-time route that is no longer needed. confirm must be true.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -596,7 +596,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "get_settings",
-    description: "ボットが予定を組むときに読む設定と、設定画面の項目を見る。習慣と長期プロジェクトまで含めて予定を組むときは get_schedule_plan を使う。このツールでは変更できない。タイムゾーンは Asia/Tokyo。 / Read scheduling settings and the bot-read items configured in the app. To plan a schedule with habits and long projects, use get_schedule_plan. This tool does not change them. Timezone is Asia/Tokyo.",
+    description: "余白・準備・食事など、予定の組み方の設定だけを見たいときに呼ぶ。習慣と長期プロジェクトまで含めて予定を組むときは get_schedule_plan。このツールでは変更できない。タイムゾーンは Asia/Tokyo。 / Call to read scheduling settings such as buffer, prep, and meals. To plan a day with habits and long projects, use get_schedule_plan. This tool does not change settings. Timezone is Asia/Tokyo.",
     scope: "read",
     inputSchema: schema({}, []),
     async handle(_args, ctx) {
@@ -612,7 +612,7 @@ export const lifeTools: Tool[] = [
   },
   {
     name: "undo_last_change",
-    description: "直前の MCP の書き込みを1件戻します。読むだけのトークンでは使えません。 / Revert the latest MCP write. Read-only tokens cannot call this.",
+    description: "取り消しの入口。さっきの変更を戻して、今の AI の編集を取り消して、と頼まれたら呼ぶ。直前の MCP 書き込みを1件だけ戻す。読むだけのトークンでは使えない。 / Entry point for undo. Call when asked to revert the last AI edit. Reverts only the latest MCP write. Read-only tokens cannot call this.",
     scope: "write",
     inputSchema: schema({}, []),
     async handle(_args, ctx) {
