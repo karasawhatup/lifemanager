@@ -20,16 +20,28 @@ import {
   saveTravel,
   setBlockStatus,
   setTodoStatus,
+  requestPasswordReset,
   signInMagic,
   signInPassword,
   signOut,
   signUpPassword,
   undoLastAiChange,
   updateBlock,
+  updateRecoveredPassword,
 } from "./api";
 import { builtinSpec, formatBotReadItem, sortBotReadItems } from "./bot-read";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { CATEGORIES, RANKS, categoryLabel, isCategory, statusLabel, wishCategoryLabel } from "./labels";
+import {
+  BLOCK_PRESETS,
+  defaultBlockMinutes,
+  endTimeForDuration,
+  nextToggleStatus,
+  readLastBlockCategory,
+  remainingHabitsLabel,
+  syncBannerMessages,
+  writeLastBlockCategory,
+} from "./priority-s";
 import { readConfig } from "./config";
 import { emit, isScreen, state } from "./state";
 import {
@@ -86,6 +98,59 @@ export function showToast(message: string): void {
     state.toast = null;
     paintToast();
   }, 2600);
+}
+
+function noteSave(error: string | null): void {
+  state.saveError = error;
+}
+
+function failSave(error: string): void {
+  noteSave(error);
+  emit();
+  showToast(error);
+}
+
+function signedOut(): boolean {
+  return state.mode === "live" && (!state.email || state.authMode === "recover");
+}
+
+function banners(): string {
+  return syncBannerMessages({
+    demo: state.mode === "demo",
+    online: navigator.onLine !== false,
+    loadError: state.loadError,
+    saveError: state.saveError,
+    live: state.mode === "live",
+    connected: state.connected,
+    signedIn: Boolean(state.email),
+  })
+    .map((item) => `<p class="banner${item.error ? " error" : ""}">${esc(item.text)}</p>`)
+    .join("");
+}
+
+function loginGate(): string {
+  return `<div class="login-gate" data-keep-scroll="${state.screen}">${accountCard()}</div>`;
+}
+
+function homeSummaryHtml(): string {
+  if (state.date !== todayTokyo()) return "";
+  const summary = state.homeTracks;
+  if (!summary || summary.missing) return "";
+  const remaining = summary.unchecked;
+  const habitLinks = remaining
+    .slice(0, 4)
+    .map((habit) => `<a href="./habits/#/h/${esc(habit.id)}">${esc(habit.title)}</a>`)
+    .join(" · ");
+  const nearest = summary.nearest
+    ? `<a href="./projects/#/p/${esc(summary.nearest.projectId)}">${esc(summary.nearest.projectTitle)} · ${esc(summary.nearest.itemTitle)}（${esc(shortMonthDay(summary.nearest.due))}）</a>`
+    : "";
+  if (!remaining.length && !nearest) {
+    return `<div class="home-summary"><p>${esc(remainingHabitsLabel(0))}</p></div>`;
+  }
+  return `<div class="home-summary">
+    <p>${esc(remainingHabitsLabel(remaining.length))}${habitLinks ? ` · ${habitLinks}` : remaining.length ? "" : " · 今日の分は済んでいます"}</p>
+    ${nearest ? `<p>近い節目 · ${nearest}</p>` : ""}
+  </div>`;
 }
 
 function paintToast(): void {
@@ -166,7 +231,7 @@ function page(title: string, sub: string, body: string): string {
       <button type="button" class="icon-btn" data-action="menu" aria-label="メニュー" aria-expanded="${state.menuOpen}" aria-controls="drawer">${ICON_MENU}</button>
       <div><h1>${title}</h1><p>${sub}</p></div>
     </header>
-    <div class="page" data-keep-scroll="${state.screen}">${body}</div>
+    <div class="page" data-keep-scroll="${state.screen}">${banners()}${signedOut() ? loginGate() : body}</div>
   </section>`;
 }
 
@@ -221,7 +286,7 @@ function calendarScreen(): string {
   const skipped = blocks.filter((b) => b.status === "skipped").length;
   const wake = latestMark(logs, "wake");
   const sleep = latestMark(logs, "sleep");
-  const loggedOut = state.mode === "live" && !state.email;
+  const loggedOut = signedOut();
   return `<section class="screen">
     <header class="cal-head">
       <button type="button" class="icon-btn" data-action="menu" aria-label="メニュー" aria-expanded="${state.menuOpen}" aria-controls="drawer">${ICON_MENU}</button>
@@ -236,19 +301,20 @@ function calendarScreen(): string {
       </div>
       <button type="button" class="today-btn" data-action="today">今日</button>
     </header>
-    <div class="stats">
-      <span>${blocks.length} 予定</span><span>${done} 完了</span><span>${skipped} 見送り</span>
-      <span>起床 ${wake ?? "未記録"}</span><span>就寝 ${sleep ?? "未記録"}</span>
-    </div>
-    <p class="hint">行をタップで起床・就寝。予定をタップでチェック。</p>
     ${
       loggedOut
-        ? `<div class="gate" data-keep-scroll="calendar">
-            <p class="gate-kicker">LIFEMANAGER</p>
-            <h2>ログインすると、予定がここに並びます。</h2>
-            <p>ログインすると、自分の予定がここに並びます。設定からメールで入れます。</p>
-            <button type="button" class="btn primary" data-action="nav" data-screen="settings">ログインへ</button>
-          </div>`
+        ? ""
+        : `<div class="stats">
+      <span>${blocks.length} 予定</span><span>${done} 完了</span><span>${skipped} 見送り</span>
+      <span>起床 ${wake ?? "未記録"}</span><span>就寝 ${sleep ?? "未記録"}</span>
+    </div>`
+    }
+    ${banners()}
+    ${loggedOut ? "" : homeSummaryHtml()}
+    ${loggedOut ? "" : `<p class="hint">丸をタップでできた／まだ。予定をタップ、または長押しで編集。</p>`}
+    ${
+      loggedOut
+        ? loginGate()
         : `<div class="cal-scroll" data-keep-scroll="calendar">${grid(blocks, logs, isToday)}</div>
            <div class="now-actions">
              <button type="button" data-action="wake-now">いま起床</button>
@@ -295,12 +361,15 @@ function grid(blocks: ScheduleBlock[], logs: ReturnType<typeof dayLogs>, isToday
       const width = `calc((100% - ${span}px) / ${cols})`;
       const left = col === 0 ? `${gutter}px` : `calc(${gutter + col * gap}px + (100% - ${span}px) * ${col} / ${cols})`;
       const live = isToday && start <= now && now < end;
-      return `<button type="button" class="block st-${block.status}${height < 46 ? " compact" : ""}${live ? " is-now" : ""}" data-cat="${esc(block.category)}" data-action="block" data-id="${esc(block.id)}" style="top:${top}px;height:${height}px;width:${width};left:${left};--edge:${edge(block.category)}" aria-label="${esc(block.title)} ${esc(block.start_time)}から${esc(block.end_time)} ${statusLabel(block.status)}">
-        <span class="block-cat">${esc(categoryLabel(block.category))}</span>
-        <span class="block-title">${esc(block.title)}</span>
-        ${height >= 46 ? `<span class="block-time">${esc(block.start_time)}–${esc(block.end_time)}</span>` : ""}
-        ${block.status === "done" ? '<span class="tick">✓</span>' : ""}
-      </button>`;
+      const done = block.status === "done";
+      return `<div class="block st-${block.status}${height < 46 ? " compact" : ""}${live ? " is-now" : ""}" data-cat="${esc(block.category)}" data-block-id="${esc(block.id)}" style="top:${top}px;height:${height}px;width:${width};left:${left};--edge:${edge(block.category)}">
+        <button type="button" class="block-check" data-action="toggle-block" data-id="${esc(block.id)}" aria-label="${done ? "まだに戻す" : "できたにする"}" aria-pressed="${done ? "true" : "false"}"><span class="dot-check${done ? " on" : ""}">${done ? "✓" : ""}</span></button>
+        <button type="button" class="block-open" data-action="block" data-id="${esc(block.id)}" aria-label="${esc(block.title)} ${esc(block.start_time)}から${esc(block.end_time)} ${statusLabel(block.status)}。編集">
+          <span class="block-cat">${esc(categoryLabel(block.category))}</span>
+          <span class="block-title">${esc(block.title)}</span>
+          ${height >= 46 ? `<span class="block-time">${esc(block.start_time)}–${esc(block.end_time)}</span>` : ""}
+        </button>
+      </div>`;
     })
     .join("");
   const used = new Map<number, number>();
@@ -380,33 +449,42 @@ function wrapSheet(inner: string): string {
 
 function slotSheet(minutes: number): string {
   const start = minutesToTime(minutes);
-  const end = minutesToTime(Math.min(DAY_MINUTES, Math.max(minutes + 40, minutes + 10)));
+  const draft = state.blockDraft && state.blockDraft.id == null ? state.blockDraft : null;
+  const category = draft?.category || readLastBlockCategory(typeof localStorage === "undefined" ? null : localStorage);
+  const end = draft?.end || endTimeForDuration(start, defaultBlockMinutes(category, state.settings));
+  const title = draft?.title ?? "";
+  const notes = draft?.notes ?? "";
   return `<h2>${start}</h2><p class="meta">${esc(state.date)} · この行に記録する</p>
     <button type="button" class="btn" data-action="log-slot" data-type="wake" data-minutes="${minutes}">この時刻を起床にする</button>
     <button type="button" class="btn" data-action="log-slot" data-type="sleep" data-minutes="${minutes}">この時刻を就寝にする</button>
     <h3>予定を入れる</h3>
-    ${blockForm(null, start, end, "", "class", "")}`;
+    ${blockForm(null, draft?.start || start, end, title, category, notes)}`;
 }
 
 function blockSheet(block: ScheduleBlock): string {
   const overlap = hasOverlap(block.id, block.date, block.start_time, block.end_time);
-  return `<h2>${esc(block.title)}</h2>
-    <p class="meta">${esc(block.start_time)}–${esc(block.end_time)} · ${esc(categoryLabel(block.category))} · ${block.source === "bot" ? "ボット" : "自分"} · ${statusLabel(block.status)}</p>
+  const draft = state.blockDraft && state.blockDraft.id === block.id ? state.blockDraft : null;
+  return `<h2>${esc(draft?.title || block.title)}</h2>
+    <p class="meta">${esc(draft?.start || block.start_time)}–${esc(draft?.end || block.end_time)} · ${esc(categoryLabel(draft?.category || block.category))} · ${block.source === "bot" ? "ボット" : "自分"} · ${statusLabel(block.status)}</p>
     <div class="seg" role="group" aria-label="できたか">
       <button type="button" data-action="status" data-id="${esc(block.id)}" data-status="done" class="${block.status === "done" ? "on" : ""}">できた</button>
       <button type="button" data-action="status" data-id="${esc(block.id)}" data-status="skipped" class="${block.status === "skipped" ? "on" : ""}">見送った</button>
       <button type="button" data-action="status" data-id="${esc(block.id)}" data-status="planned" class="${block.status === "planned" ? "on" : ""}">まだ</button>
     </div>
     ${overlap ? '<p class="warn">同じ時間に別の予定があります。重なったまま保存できます。</p>' : ""}
-    ${block.notes ? `<p class="meta">${esc(block.notes)}</p>` : ""}
+    ${block.notes && !draft ? `<p class="meta">${esc(block.notes)}</p>` : ""}
     <h3>内容</h3>
-    ${blockForm(block.id, block.start_time, block.end_time, block.title, block.category, block.notes ?? "")}
+    ${blockForm(block.id, draft?.start || block.start_time, draft?.end || block.end_time, draft?.title || block.title, draft?.category || block.category, draft?.notes ?? block.notes ?? "")}
     <button type="button" class="btn danger" data-action="delete-block" data-id="${esc(block.id)}" data-danger="block:${esc(block.id)}">${state.pendingDelete === `block:${block.id}` ? "本当に消す" : "削除"}</button>`;
 }
 
 function blockForm(id: string | null, start: string, end: string, title: string, category: string, notes: string): string {
+  const presets = id
+    ? ""
+    : `<div class="chips preset-row" role="group" aria-label="よく使う予定">${BLOCK_PRESETS.map((preset) => `<button type="button" class="chip" data-action="block-preset" data-preset="${esc(preset.id)}">${esc(preset.title)} ${preset.minutes}分</button>`).join("")}</div>`;
   return `<form data-form="block">
     ${id ? `<input type="hidden" id="block-id" value="${esc(id)}" />` : ""}
+    ${presets}
     <label class="field"><span>タイトル</span><input id="block-title" value="${esc(title)}" maxlength="500" required /></label>
     <label class="field"><span>種類</span><select id="block-category">${CATEGORIES.map((c) => `<option value="${c.id}"${c.id === category ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
     <div class="row-2">
@@ -416,6 +494,22 @@ function blockForm(id: string | null, start: string, end: string, title: string,
     <label class="field"><span>メモ</span><textarea id="block-notes" placeholder="教室、持っていくもの">${esc(notes)}</textarea></label>
     <button class="btn primary" type="submit">保存する</button>
   </form>`;
+}
+
+function captureBlockDraft(): void {
+  if (!state.sheet || (state.sheet.kind !== "block" && state.sheet.kind !== "slot")) {
+    state.blockDraft = null;
+    return;
+  }
+  const idEl = document.getElementById("block-id");
+  state.blockDraft = {
+    id: idEl instanceof HTMLInputElement ? idEl.value : state.sheet.kind === "block" ? state.sheet.id : null,
+    title: value("block-title"),
+    category: value("block-category"),
+    start: value("block-start"),
+    end: value("block-end"),
+    notes: value("block-notes"),
+  };
 }
 
 function timeOptions(end: boolean, current: string): string {
@@ -556,12 +650,30 @@ function accountCard(): string {
       <button type="button" class="btn ghost" data-action="reset-demo">サンプルに戻す</button></section>
       ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}`;
   }
-  if (!state.email) {
+  if (!state.email || state.authMode === "recover") {
     const signup = state.authMode === "signup";
-    return `<section class="note"><p class="kicker">${signup ? "SIGN UP" : "LOGIN"}</p>
-      <p>${signup ? "メールアドレスで登録します。登録すると、利用規約とプライバシーポリシーに同意したことになります。" : "登録済みのメールアドレスで入ります。はじめての人は新規登録です。"}</p>
-      ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}
-      <div class="row-2">
+    const reset = state.authMode === "reset";
+    const recover = state.authMode === "recover";
+    const kicker = recover ? "PASSWORD" : reset ? "RESET" : signup ? "SIGN UP" : "LOGIN";
+    const lead = recover
+      ? "メールのリンクから戻りました。新しいパスワードを入れてください。"
+      : reset
+        ? "登録したメールアドレスに、再設定用のリンクを送ります。"
+        : signup
+          ? "メールアドレスで登録します。登録すると、利用規約とプライバシーポリシーに同意したことになります。"
+          : "登録済みのメールアドレスで入ります。はじめての人は新規登録です。";
+    const form = recover
+      ? `<form data-form="recover">
+        <label class="field"><span>新しいパスワード</span><input id="auth-password" type="password" autocomplete="new-password" minlength="6" required /></label>
+        <button class="btn primary" type="submit">パスワードを更新する</button>
+      </form>`
+      : reset
+        ? `<form data-form="reset">
+        <label class="field"><span>メール</span><input id="auth-email" type="email" inputmode="email" autocomplete="username" value="${esc(state.authEmail)}" required /></label>
+        <button class="btn primary" type="submit">再設定メールを送る</button>
+      </form>
+      <button type="button" class="btn ghost" data-action="auth-mode" data-mode="login">ログインに戻る</button>`
+        : `<div class="row-2">
         <button type="button" class="${signup ? "btn ghost" : "btn primary"}" data-action="auth-mode" data-mode="login">ログイン</button>
         <button type="button" class="${signup ? "btn primary" : "btn ghost"}" data-action="auth-mode" data-mode="signup">新規登録</button>
       </div>
@@ -571,6 +683,11 @@ function accountCard(): string {
         <button class="btn primary" type="submit">${signup ? "登録する" : "ログイン"}</button>
       </form>
       ${signup ? "" : '<button type="button" class="btn ghost" data-action="magic">メールでログインリンクを送る</button>'}
+      ${signup ? "" : '<button type="button" class="btn ghost" data-action="auth-mode" data-mode="reset">パスワードを忘れた</button>'}`;
+    return `<section class="note"><p class="kicker">${kicker}</p>
+      <p>${lead}</p>
+      ${state.authNotice ? `<p class="warn">${esc(state.authNotice)}</p>` : ""}
+      ${form}
       <p class="card-meta"><a href="./terms.html">利用規約</a> · <a href="./privacy.html">プライバシーポリシー</a></p>
     </section>`;
   }
@@ -636,6 +753,7 @@ function mcpCard(): string {
     <p>Claude、ChatGPT、Cursor に渡すトークンです。予定、長期プロジェクト、習慣、ENGLISHMANAGER を読み書きします。ここに全文が出るのは一度だけです。service_role キーは使いません。読み書きでも、削除は相手が confirm を付けたときだけです。直前の書き込みは1件戻せます。読むだけのトークンでは戻せません。</p>
     ${endpoint ? `<div class="readonly">${esc(endpoint)}</div>` : ""}
     ${state.mcpNotice ? `<p class="warn">${esc(state.mcpNotice)}</p>` : ""}
+    ${state.mcpUndoPreview ? `<p class="undo-preview">${esc(state.mcpUndoPreview.line)}</p><p class="card-meta">${esc(state.mcpUndoPreview.note)}</p>` : `<p class="card-meta">戻せる変更があるときは、ここに直前の1件が出ます。</p>`}
     ${fresh}
     <form data-form="mcp-token">
       <label class="field"><span>名前</span><input id="mcp-label" maxlength="80" placeholder="Claude" required /></label>
@@ -765,9 +883,12 @@ async function onSubmit(kind: string): Promise<void> {
   if (kind === "bot-read") return saveBotReadForm();
   if (kind === "login") return loginForm();
   if (kind === "mcp-token") return saveMcpTokenForm();
+  if (kind === "reset") return resetForm();
+  if (kind === "recover") return recoverForm();
 }
 
 async function saveBlockForm(): Promise<void> {
+  captureBlockDraft();
   const id = value("block-id");
   const title = value("block-title").trim();
   const category = value("block-category");
@@ -781,7 +902,10 @@ async function saveBlockForm(): Promise<void> {
   setBusy(true);
   const result = id ? await updateBlock(id, input) : await createBlock(input);
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
+  noteSave(null);
+  writeLastBlockCategory(category, typeof localStorage === "undefined" ? null : localStorage);
+  state.blockDraft = null;
   state.sheet = null;
   emit();
   showToast("保存しました");
@@ -793,7 +917,8 @@ async function saveRequestForm(): Promise<void> {
   setBusy(true);
   const result = await createRequest(body);
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
+  noteSave(null);
   emit();
   showToast("送りました");
 }
@@ -825,7 +950,8 @@ async function saveTodoForm(): Promise<void> {
     notes: notes || null,
   });
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
+  noteSave(null);
   state.editingTodo = null;
   emit();
   showToast(id ? "更新しました" : "追加しました");
@@ -843,7 +969,8 @@ async function saveTravelForm(): Promise<void> {
   setBusy(true);
   const result = await saveTravel(id || null, { from_place: from, to_place: to, minutes, notes: notes || null });
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
+  noteSave(null);
   state.editingTravel = null;
   emit();
   showToast(id ? "更新しました" : "追加しました");
@@ -908,7 +1035,7 @@ async function saveSettingsForm(): Promise<void> {
     day_length_hours: hours,
   });
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
   emit();
   showToast("保存しました");
 }
@@ -927,7 +1054,7 @@ async function saveBotReadForm(): Promise<void> {
     notes: notes || null,
   });
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
   state.editingBotRead = null;
   emit();
   showToast(id ? "更新しました" : "追加しました");
@@ -941,9 +1068,37 @@ async function saveMcpTokenForm(): Promise<void> {
   setBusy(true);
   const result = await createMcpToken(label, scope);
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
   emit();
   showToast("トークンを作りました。今だけ全文が見えます");
+}
+
+async function resetForm(): Promise<void> {
+  const email = value("auth-email").trim();
+  state.authEmail = email;
+  if (!email) return showToast("先にメールアドレスを入れてください");
+  setBusy(true);
+  const result = await requestPasswordReset(email);
+  setBusy(false);
+  state.authNotice = result.ok
+    ? "パスワード再設定のメールを送りました。届いたリンクを開いて、新しいパスワードを入れてください。"
+    : result.error;
+  emit();
+}
+
+async function recoverForm(): Promise<void> {
+  const password = value("auth-password");
+  setBusy(true);
+  const result = await updateRecoveredPassword(password);
+  setBusy(false);
+  if (!result.ok) {
+    state.authNotice = result.error;
+    emit();
+    return;
+  }
+  state.pendingAutoScroll = true;
+  setScreen("calendar");
+  showToast("パスワードを更新しました");
 }
 
 async function loginForm(): Promise<void> {
@@ -978,7 +1133,7 @@ async function addMark(type: WakeSleepType, date: string, minutes: number): Prom
   setBusy(true);
   const result = await logMark(type, tokyoStamp(date, minutes));
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
+  if (!result.ok) return failSave(result.error);
   state.sheet = null;
   if (date !== state.date) {
     state.date = date;
@@ -1023,6 +1178,24 @@ export function bindGlobal(): void {
     event.preventDefault();
     void onSubmit(form.dataset.form);
   });
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement)) return;
+    if (target.id === "block-category" && !value("block-id")) {
+      const start = value("block-start");
+      const end = document.getElementById("block-end");
+      if (end instanceof HTMLSelectElement && start) {
+        end.value = endTimeForDuration(start, defaultBlockMinutes(target.value, state.settings));
+      }
+    }
+    if (target.id === "block-start" && !value("block-id")) {
+      const category = value("block-category");
+      const end = document.getElementById("block-end");
+      if (end instanceof HTMLSelectElement) {
+        end.value = endTimeForDuration(target.value, defaultBlockMinutes(category, state.settings));
+      }
+    }
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (state.sheet) {
@@ -1045,11 +1218,33 @@ export function bindGlobal(): void {
   });
 
   let swipe: { x: number; y: number; id: number } | null = null;
+  let pressTimer = 0;
+  let pressBlockId = "";
   document.addEventListener("pointerdown", (event) => {
     const target = event.target;
     if (!(target instanceof Element) || !target.closest(".cal-scroll")) return;
     if (event.clientX < 28) return;
     swipe = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    const block = target.closest<HTMLElement>("[data-block-id]");
+    pressBlockId = block?.dataset.blockId ?? "";
+    window.clearTimeout(pressTimer);
+    if (pressBlockId && !target.closest("[data-action='toggle-block']")) {
+      pressTimer = window.setTimeout(() => {
+        ignoreClickUntil = Date.now() + 500;
+        state.sheet = { kind: "block", id: pressBlockId };
+        state.blockDraft = null;
+        state.pendingDelete = null;
+        emit();
+      }, 480);
+    }
+  });
+  document.addEventListener("pointerup", () => {
+    window.clearTimeout(pressTimer);
+    pressBlockId = "";
+  });
+  document.addEventListener("pointercancel", () => {
+    window.clearTimeout(pressTimer);
+    pressBlockId = "";
   });
   document.addEventListener("pointerup", (event) => {
     if (!swipe || swipe.id !== event.pointerId) return;
@@ -1078,6 +1273,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   }
   if (action === "close-sheet") {
     state.sheet = null;
+    state.blockDraft = null;
     state.pendingDelete = null;
     emit();
     return;
@@ -1117,10 +1313,29 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     emit();
     return;
   }
+  if (action === "toggle-block") {
+    const block = state.blocks.find((item) => item.id === el.dataset.id);
+    if (!block) return;
+    await setStatus(block.id, nextToggleStatus(block.status), true);
+    return;
+  }
   if (action === "block") {
     state.sheet = { kind: "block", id: el.dataset.id ?? "" };
+    state.blockDraft = null;
     state.pendingDelete = null;
     emit();
+    return;
+  }
+  if (action === "block-preset") {
+    const preset = BLOCK_PRESETS.find((item) => item.id === el.dataset.preset);
+    if (!preset) return;
+    const start = value("block-start") || minutesToTime(state.sheet?.kind === "slot" ? state.sheet.minutes : 0);
+    const title = document.getElementById("block-title");
+    const category = document.getElementById("block-category");
+    const end = document.getElementById("block-end");
+    if (title instanceof HTMLInputElement) title.value = preset.title;
+    if (category instanceof HTMLSelectElement) category.value = preset.category;
+    if (end instanceof HTMLSelectElement) end.value = endTimeForDuration(start, preset.minutes);
     return;
   }
   if (action === "mark") {
@@ -1142,7 +1357,8 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
   if (action === "status") {
     const status = el.dataset.status;
     if (status !== "planned" && status !== "done" && status !== "skipped") return;
-    await setStatus(el.dataset.id ?? "", status);
+    captureBlockDraft();
+    await setStatus(el.dataset.id ?? "", status, true);
     return;
   }
   if (action === "delete-block") {
@@ -1151,7 +1367,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = await deleteBlock(id);
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     state.sheet = null;
     state.pendingDelete = null;
     emit();
@@ -1164,7 +1380,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = await deleteLog(id);
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     state.sheet = null;
     state.pendingDelete = null;
     emit();
@@ -1204,7 +1420,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = await restoreBuiltinBotReadItems();
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     emit();
     showToast("最初の数字の項目を戻しました");
     return;
@@ -1215,7 +1431,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = await deleteBotReadItem(id);
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     state.pendingDelete = null;
     if (state.editingBotRead === id) state.editingBotRead = null;
     emit();
@@ -1228,7 +1444,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = await convertWish(id, kind);
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     emit();
     showToast(kind === "habit" ? "習慣に移しました。元の行は残しています" : "長期プロジェクトに移しました。元の行は残しています");
     return;
@@ -1237,7 +1453,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     const todo = state.todos.find((t) => t.id === el.dataset.id);
     if (!todo) return;
     const result = await setTodoStatus(todo.id, todo.status === "done" ? "open" : "done");
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     emit();
     return;
   }
@@ -1248,7 +1464,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = action === "delete-todo" ? await deleteTodo(id) : await deleteTravel(id);
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     state.pendingDelete = null;
     if (action === "delete-todo" && state.editingTodo === id) state.editingTodo = null;
     if (action === "delete-travel" && state.editingTravel === id) state.editingTravel = null;
@@ -1269,7 +1485,8 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "auth-mode") {
-    state.authMode = el.dataset.mode === "signup" ? "signup" : "login";
+    const mode = el.dataset.mode;
+    state.authMode = mode === "signup" || mode === "reset" || mode === "recover" ? mode : "login";
     state.authNotice = null;
     emit();
     return;
@@ -1278,7 +1495,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     setBusy(true);
     const result = await undoLastAiChange();
     setBusy(false);
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     emit();
     showToast(result.summary ?? "直前の変更を戻しました");
     return;
@@ -1328,7 +1545,7 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     const result = await revokeMcpToken(id);
     setBusy(false);
     state.pendingDelete = null;
-    if (!result.ok) return showToast(result.error);
+    if (!result.ok) return failSave(result.error);
     emit();
     showToast("取り消しました");
   }
@@ -1336,12 +1553,17 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
 
 let pointerY = 0;
 
-async function setStatus(id: string, status: BlockStatus): Promise<void> {
+async function setStatus(id: string, status: BlockStatus, keepSheet = false): Promise<void> {
+  if (keepSheet) captureBlockDraft();
   setBusy(true);
   const result = await setBlockStatus(id, status);
   setBusy(false);
-  if (!result.ok) return showToast(result.error);
-  state.sheet = null;
+  if (!result.ok) return failSave(result.error);
+  noteSave(null);
+  if (!keepSheet) {
+    state.sheet = null;
+    state.blockDraft = null;
+  }
   emit();
   showToast(status === "done" ? "完了にしました" : status === "skipped" ? "見送りにしました" : "予定に戻しました");
 }

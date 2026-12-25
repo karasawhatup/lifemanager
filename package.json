@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && tsc --noEmit -p tsconfig.mcp.json && vite build",
-    "test": "node --experimental-strip-types --test mcp/server.test.ts mcp/public.test.ts mcp/tracks.test.ts mcp/app-shell.test.ts mcp/bot-read.test.ts mcp/oauth-page.test.ts mcp/public-pages.test.ts",
+    "test": "node --experimental-strip-types --test mcp/server.test.ts mcp/public.test.ts mcp/tracks.test.ts mcp/app-shell.test.ts mcp/bot-read.test.ts mcp/oauth-page.test.ts mcp/public-pages.test.ts mcp/priority-s.test.ts",
     "mcp": "node --experimental-strip-types mcp/stdio.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173"
   },
