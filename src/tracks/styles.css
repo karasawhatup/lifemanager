@@ -131,6 +131,28 @@ a:hover { text-decoration: underline; }
   text-align: left;
   color: inherit;
 }
+.habit-card {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 16px;
+  padding: 12px;
+  margin: 0 0 12px;
+}
+.habit-card .link-card {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+}
+.habit-check { width: 100%; margin-top: 10px; }
+.time-offer {
+  margin-top: 10px;
+  padding-top: 10px;
+  padding-right: 56px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
 .card h2, .link-card strong, .card h3 {
   display: block;
   margin: 0 0 4px;
@@ -270,7 +292,8 @@ textarea { min-height: 96px; resize: vertical; }
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  top: calc(64px + env(safe-area-inset-top));
+  bottom: auto;
   z-index: 70;
   background: #f4f6f8;
   color: #141518;

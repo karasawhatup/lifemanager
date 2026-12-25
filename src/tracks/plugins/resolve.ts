@@ -44,6 +44,13 @@ export function acceptedViewId(plugins: readonly RecordPlugin[], target: PluginT
   return availablePlugins(plugins, target).some((plugin) => plugin.id === viewId) ? viewId : null;
 }
 
+/** 新規作成時、学習は study、筋トレは workout。編集中の明示選択は呼び出し側が残す。 */
+export function defaultViewIdForPreset(preset: string | null | undefined): string | null {
+  if (preset === "study") return "study";
+  if (preset === "workout") return "workout";
+  return null;
+}
+
 export function parseTags(value: string): string[] {
   const tags: string[] = [];
   for (const part of value.split(/[,、]/)) {

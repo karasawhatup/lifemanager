@@ -468,8 +468,20 @@ async function bootInner(): Promise<void> {
       emit();
       return;
     }
+    if (event === "PASSWORD_RECOVERY") {
+      state.email = session?.user.email ?? state.email;
+      state.authMode = "recover";
+      state.authNotice = "新しいパスワードを入れてください。";
+      emit();
+      return;
+    }
     if (event === "SIGNED_IN") {
       const email = session?.user.email ?? null;
+      if (state.authMode === "recover") {
+        state.email = email;
+        emit();
+        return;
+      }
       if (state.email === email && state.expressions.length + state.assignments.length > 0) return;
       state.email = email;
       void reloadSilent().then(() => subscribeRealtime());
@@ -479,7 +491,11 @@ async function bootInner(): Promise<void> {
   const { data } = await supabase.auth.getSession();
   authReady = true;
   state.email = data.session?.user.email ?? null;
-  if (data.session) {
+  if (typeof window !== "undefined" && /type=recovery/.test(`${window.location.hash}${window.location.search}`)) {
+    state.authMode = "recover";
+    state.authNotice = "新しいパスワードを入れてください。";
+  }
+  if (data.session && state.authMode !== "recover") {
     const result = await loadLive();
     if (!result.ok) state.loadError = result.error;
     subscribeRealtime();
@@ -538,6 +554,32 @@ export async function signInMagic(email: string): Promise<Result> {
     options: { emailRedirectTo: redirectTo(), shouldCreateUser: false },
   });
   if (error) return { ok: false, error: authError(error.message) };
+  return { ok: true };
+}
+
+export async function requestPasswordReset(email: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  const trimmed = email.trim();
+  if (!trimmed) return { ok: false, error: "先にメールアドレスを入れてください" };
+  const { error } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo: redirectTo() });
+  if (error) return { ok: false, error: authError(error.message) };
+  state.authNotice = "パスワード再設定のメールを送りました。届いたリンクを開いて、新しいパスワードを入れてください。";
+  return { ok: true };
+}
+
+export async function updateRecoveredPassword(password: string): Promise<Result> {
+  if (!supabase) return { ok: false, error: "Supabaseが未設定です" };
+  if (password.length < 6) return { ok: false, error: "パスワードは6文字以上にしてください" };
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { ok: false, error: authError(error.message) };
+  state.authMode = "login";
+  state.authNotice = "パスワードを更新しました。新しいパスワードで使えます。";
+  const loaded = await loadLive();
+  if (!loaded.ok) {
+    state.loadError = loaded.error;
+    return loaded;
+  }
+  subscribeRealtime();
   return { ok: true };
 }
 

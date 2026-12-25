@@ -8,5 +8,5 @@ import type { RecordPlugin } from "./resolve";
  */
 export const recordPlugins: readonly RecordPlugin[] = [studyPlugin, workoutPlugin];
 
-export { acceptedViewId, availablePlugins, parseTags, resolvePlugin } from "./resolve";
+export { acceptedViewId, availablePlugins, defaultViewIdForPreset, parseTags, resolvePlugin } from "./resolve";
 export type { PluginTarget, RecordPlugin } from "./resolve";

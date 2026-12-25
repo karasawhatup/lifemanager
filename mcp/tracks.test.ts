@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { availablePlugins, resolvePlugin, type PluginTarget, type RecordPlugin } from "../src/tracks/plugins/resolve.ts";
+import { availablePlugins, defaultViewIdForPreset, resolvePlugin, type PluginTarget, type RecordPlugin } from "../src/tracks/plugins/resolve.ts";
 import {
   addDays,
   checkedDates,
@@ -176,6 +176,9 @@ test("a missing or mismatched plugin falls back to the generic view", () => {
     [],
   );
   assert.deepEqual(availablePlugins([], habit).map((plugin) => plugin.id), []);
+  assert.equal(defaultViewIdForPreset("study"), "study");
+  assert.equal(defaultViewIdForPreset("workout"), "workout");
+  assert.equal(defaultViewIdForPreset("custom"), null);
 });
 
 test("core screens do not own the study or workout forms", () => {

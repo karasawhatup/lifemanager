@@ -20,11 +20,13 @@ import { blankMetricDraft, captureMetricDraft, metricDraftToEntries, renderMetri
 import {
   acceptedViewId,
   availablePlugins,
+  defaultViewIdForPreset,
   parseTags,
   recordPlugins,
   resolvePlugin,
   type PluginTarget,
 } from "../tracks/plugins/registry";
+import { addDurationMinutes, checkInMinutesOffer, durationQuickAdds, splitDuration, viewIdForHabitForm } from "../priority-s";
 import {
   areaField,
   cadenceChips,
@@ -49,7 +51,20 @@ import {
   valueOf,
   weekdayChips,
 } from "../tracks/kit";
-import { addLogs, deleteHabit, deleteLogs, magicTracks, saveHabit, signInTracks, signOutTracks, signUpTracks, tracks } from "../tracks/session";
+import {
+  addLogs,
+  deleteHabit,
+  deleteLogs,
+  magicTracks,
+  noteTracksSave,
+  resetPasswordTracks,
+  saveHabit,
+  signInTracks,
+  signOutTracks,
+  signUpTracks,
+  tracks,
+  updatePasswordTracks,
+} from "../tracks/session";
 import type { HabitStatus, HabitTask, LogInput, TargetCadence } from "../tracks/types";
 
 type Dialog =
@@ -61,14 +76,16 @@ type Dialog =
   | { kind: "delete-habit" }
   | { kind: "delete-logs"; ids: string[] };
 
-const view: { habitId: string | null; dialog: Dialog; toast: string | null } = {
+const view: { habitId: string | null; dialog: Dialog; toast: string | null; timeOfferId: string | null } = {
   habitId: null,
   dialog: null,
   toast: null,
+  timeOfferId: null,
 };
 
 let metricDraft: MetricDraft = blankMetricDraft(todayTokyo());
 let pluginState: unknown = null;
+let habitViewPicked = false;
 
 export function syncHabitHash(): void {
   const matched = /^#\/h\/([0-9a-f-]{36})$/i.exec(location.hash);
@@ -85,7 +102,7 @@ export function renderHabits(): void {
 }
 
 function page(): string {
-  if (tracks.mode === "live" && !tracks.email) return loginView("習慣", "habits");
+  if (tracks.mode === "live" && (!tracks.email || tracks.authMode === "recover")) return loginView("習慣", "habits");
   const habit = tracks.habits.find((row) => row.id === view.habitId) ?? null;
   const body = habit ? detail(habit) : list();
   return `${shell(habit ? habit.title : "習慣", body, { app: "habits", detail: Boolean(habit), fabLabel: habit ? null : "習慣を追加" })}${dialog()}${snack(view.toast)}`;
@@ -113,16 +130,11 @@ function list(): string {
     ...active.filter((habit) => dueIds.has(habit.id) && !uncheckedIds.has(habit.id)),
     ...active.filter((habit) => !dueIds.has(habit.id)),
   ];
-  const banner = tracks.schemaMissing
-    ? `<p class="banner error">${esc(tracks.loadError ?? "")}</p>`
-    : tracks.mode === "demo"
-      ? `<p class="banner">デモです。この端末の中だけに保存されます。</p>`
-      : "";
   const grouped = groupHabitLogs();
   const cards = ordered.map((habit) => habitCard(habit, today, uncheckedIds.has(habit.id), grouped.get(habit.id) ?? [])).join("");
   const rest = paused.length ? `<p class="kicker">休止中</p>${paused.map((habit) => habitCard(habit, today, false, grouped.get(habit.id) ?? [])).join("")}` : "";
   const empty = ordered.length + paused.length === 0 ? `<p class="empty">くり返すことを置くと、内容、曜日、目標時間、1日に掛ける時間、連続日数がここに残ります。</p>` : "";
-  return `${banner}${extrasBanner()}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
+  return `${extrasBanner()}
     <p class="supporting">習慣ごとに、内容、日ごとまたは週ごとの時間、1日に掛ける時間、行う曜日を置きます。記録は日付と時間で残り、連続日数と合計時間に入ります。</p>
     ${empty}${cards}${rest}
     ${tracks.mode === "live" ? `<button type="button" class="btn" data-action="sign-out">ログアウト</button>` : ""}`;
@@ -139,17 +151,37 @@ function groupHabitLogs(): Map<string, typeof tracks.logs> {
   return grouped;
 }
 
+function todayLoggedMinutes(habit: HabitTask, today: string, logs: typeof tracks.logs = tracks.logs): number {
+  return habitStats(habit, logs, today).dateLogs.find((row) => row.date === today)?.minutes ?? 0;
+}
+
+function timeOfferHtml(habit: HabitTask, today: string, logs: typeof tracks.logs = tracks.logs): string {
+  if (view.timeOfferId !== habit.id) return "";
+  const minutes = checkInMinutesOffer({ dailyMinutes: habit.daily_minutes, alreadyLoggedMinutes: todayLoggedMinutes(habit, today, logs) });
+  if (minutes == null) return "";
+  return `<div class="time-offer">
+    <p class="meta">目標の時間バーに入れるなら、${minutes}分も記録できます。</p>
+    <button type="button" class="btn filled" data-action="log-daily" data-id="${esc(habit.id)}" data-minutes="${minutes}">${minutes}分を記録する</button>
+    <button type="button" class="btn" data-action="dismiss-time-offer">あとで</button>
+  </div>`;
+}
+
 function habitCard(habit: HabitTask, today: string, unchecked: boolean, logs: typeof tracks.logs): string {
   const stats = habitStats(habit, logs, today);
   const dates = checkedDates(logs, habit.id);
   const project = tracks.projects.find((row) => row.id === habit.project_id);
   const state = habit.status === "paused" ? "休止" : unchecked ? "今日はまだ" : dates.has(today) ? "今日は記録済み" : scheduleLabel(habit.weekdays);
-  return `<button type="button" class="link-card" data-action="open" data-id="${esc(habit.id)}">
-    <span class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(state)}</span>
-    <strong>${esc(habit.title)}</strong>
-    ${habit.content ? `<p class="meta">${esc(habit.content)}</p>` : ""}
-    <p class="meta">${esc(stats.schedule)} · ${esc(stats.targetLabel)} · ${esc(dailyTimeLabel(habit))} · 連続 ${stats.streak} 日 · ${esc(stats.totalTime.label)}${project ? ` · ${esc(project.title)}` : ""}</p>
-  </button>`;
+  const canCheck = habit.status === "active" && unchecked;
+  return `<article class="habit-card">
+    <button type="button" class="link-card" data-action="open" data-id="${esc(habit.id)}">
+      <span class="kicker">${esc(PRESET_LABEL[habit.preset])} · ${esc(state)}</span>
+      <strong>${esc(habit.title)}</strong>
+      ${habit.content ? `<p class="meta">${esc(habit.content)}</p>` : ""}
+      <p class="meta">${esc(stats.schedule)} · ${esc(stats.targetLabel)} · ${esc(dailyTimeLabel(habit))} · 連続 ${stats.streak} 日 · ${esc(stats.totalTime.label)}${project ? ` · ${esc(project.title)}` : ""}</p>
+    </button>
+    ${canCheck ? `<button type="button" class="btn filled habit-check" data-action="check-in" data-id="${esc(habit.id)}">今日できた</button>` : ""}
+    ${timeOfferHtml(habit, today, logs)}
+  </article>`;
 }
 
 function detail(habit: HabitTask): string {
@@ -197,8 +229,9 @@ function detail(habit: HabitTask): string {
     ${timeHistoryFrame(dateLogs)}
     <p class="supporting">${project ? `長期プロジェクト「${esc(project.title)}」に数えます。` : "長期プロジェクトには、まだつながっていません。"}</p>
     <div class="actions">
-      ${scheduled && !checked && habit.status === "active" ? `<button type="button" class="btn tonal" data-action="check-in">今日できた</button>` : ""}
+      ${scheduled && !checked && habit.status === "active" ? `<button type="button" class="btn tonal" data-action="check-in" data-id="${esc(habit.id)}">今日できた</button>` : ""}
       ${checked ? `<span class="meta">今日は記録済み</span>` : ""}
+    ${timeOfferHtml(habit, today)}
       ${recordButtons}
       <button type="button" class="btn" data-action="edit">編集</button>
       <button type="button" class="btn error" data-action="ask-delete-habit">削除</button>
@@ -279,8 +312,18 @@ function habitDialog(id: string | null): string {
   const habit = tracks.habits.find((row) => row.id === id);
   const projects = [{ value: "", label: "つながない" }, ...tracks.projects.map((row) => ({ value: row.id, label: row.title }))];
   const presets = PRESETS.map((preset) => ({ value: preset, label: PRESET_LABEL[preset] }));
-  const target = habitTarget(habit ?? { preset: "custom", tags: [], view_id: null });
+  const creating = !habit;
+  const preset = habit?.preset ?? "custom";
+  const chosenView = viewIdForHabitForm({
+    creating,
+    preset,
+    existingViewId: habit?.view_id ?? null,
+    selectedViewId: habit?.view_id ?? null,
+    userPickedView: false,
+  });
+  const target = habitTarget(habit ?? { preset, tags: [], view_id: chosenView });
   const views = [{ value: "", label: "ふつうの記録" }, ...availablePlugins(recordPlugins, target).map((plugin) => ({ value: plugin.id, label: plugin.name }))];
+  const selectedView = chosenView && views.some((item) => item.value === chosenView) ? chosenView : "";
   const minutes = habit?.target_minutes ?? 0;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
@@ -293,7 +336,7 @@ function habitDialog(id: string | null): string {
     ${areaField("habit-content", "習慣の内容", habit?.content ?? "", 3)}
     ${selectField("habit-preset", "種類", presets, habit?.preset ?? "custom")}
     ${textField("habit-tags", "タグ", (habit?.tags ?? []).join("、"))}
-    ${selectField("habit-view", "記録の画面", views, habit?.view_id && views.some((item) => item.value === habit.view_id) ? habit.view_id : "")}
+    ${selectField("habit-view", "記録の画面", views, selectedView)}
     <p class="hint">種類とタグは、どのプラグインを出せるかの印です。ふつうの記録はいつでも使えます。プラグインが無いときは、ふつうの記録だけです。</p>
     <p class="hint">かける時間</p>
     ${cadenceChips(cadence)}
@@ -335,8 +378,13 @@ function metricsDialog(): string {
 }
 
 function timeDialog(date: string): string {
+  const habit = currentHabit();
+  const chips = durationQuickAdds(habit?.daily_minutes)
+    .map((minutes) => `<button type="button" class="chip" data-action="quick-duration" data-minutes="${minutes}">+${minutes}分</button>`)
+    .join("");
   return dialogFrame("時間を記録", `<form data-form="time">
     ${dateField("time-date", "日付", date || todayTokyo())}
+    <div class="chips" role="group" aria-label="時間の近道">${chips}</div>
     <div class="row-2">
       ${numberField("time-hours", "時間", "0", { min: 0, max: 24, step: "1" })}
       ${numberField("time-minutes", "分", "0", { min: 0, max: 59, step: "1" })}
@@ -358,10 +406,10 @@ function habitTarget(habit: { preset: string; tags: string[]; view_id: string | 
   return { kind: "habit", preset: habit.preset, tags: habit.tags, viewId: habit.view_id };
 }
 
-function fillViewSelect(id: string, target: PluginTarget): void {
+function fillViewSelect(id: string, target: PluginTarget, preferred: string | null = null): void {
   const select = document.getElementById(id);
   if (!(select instanceof HTMLSelectElement)) return;
-  const current = select.value;
+  const current = preferred ?? select.value;
   const choices = [{ value: "", label: "ふつうの記録" }, ...availablePlugins(recordPlugins, target).map((plugin) => ({ value: plugin.id, label: plugin.name }))];
   select.replaceChildren(
     ...choices.map((choice) => {
@@ -394,6 +442,8 @@ function markDays(days: number[]): void {
 
 async function onSubmit(kind: string): Promise<void> {
   if (kind === "login") return submitLogin();
+  if (kind === "reset") return submitReset();
+  if (kind === "recover") return submitRecover();
   if (kind === "habit") return submitHabit();
   if (kind === "plugin") return submitPlugin();
   if (kind === "metrics") return submitMetrics();
@@ -416,6 +466,25 @@ async function submitLogin(): Promise<void> {
   if (!error) toast(tracks.authMode === "signup" ? "登録しました" : "ログインしました");
 }
 
+async function submitReset(): Promise<void> {
+  const email = valueOf("auth-email").trim();
+  tracks.authEmail = email;
+  const error = await resetPasswordTracks(email);
+  tracks.authNotice = error ?? "パスワード再設定のメールを送りました。届いたリンクを開いて、新しいパスワードを入れてください。";
+  renderHabits();
+}
+
+async function submitRecover(): Promise<void> {
+  const error = await updatePasswordTracks(valueOf("auth-password"));
+  if (error) {
+    tracks.authNotice = error;
+    renderHabits();
+    return;
+  }
+  renderHabits();
+  toast("パスワードを更新しました");
+}
+
 async function submitHabit(): Promise<void> {
   const dialogState = view.dialog;
   const id = dialogState && dialogState.kind === "habit" ? dialogState.id : null;
@@ -434,6 +503,13 @@ async function submitHabit(): Promise<void> {
   if (dailyMinutes > 59) return toast("分は0から59です");
   const tags = parseTags(valueOf("habit-tags"));
   const target = { kind: "habit" as const, preset, tags, viewId: null };
+  const chosenView = viewIdForHabitForm({
+    creating: !id,
+    preset,
+    existingViewId: id ? (tracks.habits.find((row) => row.id === id)?.view_id ?? null) : null,
+    selectedViewId: valueOf("habit-view") || null,
+    userPickedView: habitViewPicked,
+  });
   const total = Math.round(hours) * 60 + Math.round(minutes);
   const dailyTotal = Math.round(dailyHours) * 60 + Math.round(dailyMinutes);
   const error = await saveHabit(id, {
@@ -442,7 +518,7 @@ async function submitHabit(): Promise<void> {
     weekdays: selectedDays(),
     project_id: valueOf("habit-project") || null,
     tags,
-    view_id: acceptedViewId(recordPlugins, target, valueOf("habit-view")),
+    view_id: acceptedViewId(recordPlugins, target, chosenView ?? ""),
     notes: valueOf("habit-notes").trim() || null,
     content: valueOf("habit-content"),
     target_minutes: total > 0 ? total : null,
@@ -450,8 +526,14 @@ async function submitHabit(): Promise<void> {
     daily_minutes: dailyTotal > 0 ? dailyTotal : null,
     status: status as HabitStatus,
   });
-  if (error) return toast(error);
+  if (error) {
+    noteTracksSave(error);
+    renderHabits();
+    return toast(error);
+  }
+  noteTracksSave(null);
   view.dialog = null;
+  habitViewPicked = false;
   if (!id) {
     const created = tracks.habits[0];
     if (created) {
@@ -535,8 +617,18 @@ export function bindHabits(): void {
   });
   document.addEventListener("change", (event) => {
     const target = event.target;
-    if (!(target instanceof HTMLSelectElement) || target.id !== "habit-preset") return;
-    fillViewSelect("habit-view", { kind: "habit", preset: target.value, tags: parseTags(valueOf("habit-tags")), viewId: null });
+    if (!(target instanceof HTMLSelectElement)) return;
+    if (target.id === "habit-view") {
+      habitViewPicked = true;
+      return;
+    }
+    if (target.id !== "habit-preset") return;
+    const creating = view.dialog?.kind === "habit" && view.dialog.id == null;
+    fillViewSelect(
+      "habit-view",
+      { kind: "habit", preset: target.value, tags: parseTags(valueOf("habit-tags")), viewId: null },
+      creating && !habitViewPicked ? defaultViewIdForPreset(target.value) : null,
+    );
   });
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -607,12 +699,14 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "add") {
+    habitViewPicked = false;
     view.dialog = { kind: "habit", id: null };
     renderHabits();
     return;
   }
   if (action === "edit") {
     if (!view.habitId) return;
+    habitViewPicked = true;
     view.dialog = { kind: "habit", id: view.habitId };
     renderHabits();
     return;
@@ -654,12 +748,56 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "check-in") {
-    const habit = currentHabit();
+    const habit = tracks.habits.find((row) => row.id === (el.dataset.id || view.habitId)) ?? currentHabit();
     if (!habit) return;
     const error = await addLogs([attach(habit.id, checkInEntry(todayTokyo()))]);
-    if (error) return toast(error);
+    if (error) {
+      noteTracksSave(error);
+      renderHabits();
+      return toast(error);
+    }
+    noteTracksSave(null);
+    const offer = checkInMinutesOffer({
+      dailyMinutes: habit.daily_minutes,
+      alreadyLoggedMinutes: todayLoggedMinutes(habit, todayTokyo()),
+    });
+    view.timeOfferId = offer != null ? habit.id : null;
     renderHabits();
     toast("今日できた、にしました");
+    return;
+  }
+  if (action === "log-daily") {
+    const habit = tracks.habits.find((row) => row.id === (el.dataset.id ?? ""));
+    const minutes = Number(el.dataset.minutes ?? "0");
+    if (!habit || !Number.isFinite(minutes) || minutes <= 0) return;
+    const split = splitDuration(minutes);
+    const error = await addLogs([attach(habit.id, timeEntry(todayTokyo(), split.hours, split.minutes, "", crypto.randomUUID()))]);
+    if (error) {
+      noteTracksSave(error);
+      renderHabits();
+      return toast(error);
+    }
+    noteTracksSave(null);
+    view.timeOfferId = null;
+    renderHabits();
+    toast(`${minutes}分を記録しました`);
+    return;
+  }
+  if (action === "dismiss-time-offer") {
+    view.timeOfferId = null;
+    renderHabits();
+    return;
+  }
+  if (action === "quick-duration") {
+    const hours = document.getElementById("time-hours");
+    const mins = document.getElementById("time-minutes");
+    const next = addDurationMinutes(
+      hours instanceof HTMLInputElement ? Number(hours.value || "0") : 0,
+      mins instanceof HTMLInputElement ? Number(mins.value || "0") : 0,
+      Number(el.dataset.minutes ?? "0"),
+    );
+    if (hours instanceof HTMLInputElement) hours.value = String(next.hours);
+    if (mins instanceof HTMLInputElement) mins.value = String(next.minutes);
     return;
   }
   if (action === "ask-delete-habit") {
@@ -692,7 +830,8 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === "auth-mode") {
-    tracks.authMode = el.dataset.mode === "signup" ? "signup" : "login";
+    const mode = el.dataset.mode;
+    tracks.authMode = mode === "signup" || mode === "reset" || mode === "recover" ? mode : "login";
     tracks.authNotice = null;
     renderHabits();
     return;

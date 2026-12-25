@@ -42,12 +42,15 @@ import {
   deleteMilestone,
   deleteProject,
   magicTracks,
+  noteTracksSave,
+  resetPasswordTracks,
   saveMilestone,
   saveProject,
   signInTracks,
   signOutTracks,
   signUpTracks,
   tracks,
+  updatePasswordTracks,
 } from "../tracks/session";
 import type { LongProject, Milestone, MilestoneStatus, ProjectStatus } from "../tracks/types";
 import { bindSkillTree, renderSkillTree, resetSkillCamera, skillTreeConsumedClick } from "./skill-tree";
@@ -92,25 +95,19 @@ export function renderProjects(): void {
 }
 
 function page(): string {
-  if (tracks.mode === "live" && !tracks.email) return loginView("長期プロジェクト", "projects");
+  if (tracks.mode === "live" && (!tracks.email || tracks.authMode === "recover")) return loginView("長期プロジェクト", "projects");
   const project = tracks.projects.find((row) => row.id === view.projectId) ?? null;
   const body = project ? detail(project) : list();
   return `${shell(project ? project.title : "長期プロジェクト", body, { app: "projects", detail: Boolean(project), fabLabel: project ? null : "プロジェクトを追加" })}${dialog()}${snack(view.toast)}`;
 }
 
 function list(): string {
-  const banner = tracks.schemaMissing
-    ? `<p class="banner error">${esc(tracks.loadError ?? "")}</p>`
-    : tracks.mode === "demo"
-      ? `<p class="banner">デモです。この端末の中だけに保存されます。</p>`
-      : "";
   const active = tracks.projects.filter((row) => row.status !== "done");
   const done = tracks.projects.filter((row) => row.status === "done");
   const cards = active.map((project) => projectCard(project)).join("");
   const rest = done.length ? `<p class="kicker">終えたもの</p>${done.map((project) => projectCard(project)).join("")}` : "";
   const empty = tracks.projects.length === 0 ? `<p class="empty">資格や学期の目標を置くと、目標期間、合計時間、スキルツリーがここに残ります。</p>` : "";
-  return `${banner}${tracks.loadError && !tracks.schemaMissing ? `<p class="banner error">${esc(tracks.loadError)}</p>` : ""}
-    <p class="supporting">目標と達成期間、かけた合計時間、中間目標のスキルツリー。つながった習慣の分数も合計に入ります。</p>
+  return `<p class="supporting">目標と達成期間、かけた合計時間、中間目標のスキルツリー。つながった習慣の分数も合計に入ります。</p>
     ${empty}${cards}${rest}
     ${tracks.mode === "live" ? `<button type="button" class="btn" data-action="sign-out">ログアウト</button>` : ""}`;
 }
@@ -479,6 +476,8 @@ function currentProject(): LongProject | null {
 
 async function onSubmit(kind: string): Promise<void> {
   if (kind === "login") return submitLogin();
+  if (kind === "reset") return submitReset();
+  if (kind === "recover") return submitRecover();
   if (kind === "project") return submitProject();
   if (kind === "goal") return submitGoal();
   if (kind === "milestone") return submitMilestone();
@@ -498,6 +497,25 @@ async function submitLogin(): Promise<void> {
   tracks.authNotice = error;
   renderProjects();
   if (!error) toast(tracks.authMode === "signup" ? "登録しました" : "ログインしました");
+}
+
+async function submitReset(): Promise<void> {
+  const email = valueOf("auth-email").trim();
+  tracks.authEmail = email;
+  const error = await resetPasswordTracks(email);
+  tracks.authNotice = error ?? "パスワード再設定のメールを送りました。届いたリンクを開いて、新しいパスワードを入れてください。";
+  renderProjects();
+}
+
+async function submitRecover(): Promise<void> {
+  const error = await updatePasswordTracks(valueOf("auth-password"));
+  if (error) {
+    tracks.authNotice = error;
+    renderProjects();
+    return;
+  }
+  renderProjects();
+  toast("パスワードを更新しました");
 }
 
 async function submitProject(): Promise<void> {
@@ -520,7 +538,12 @@ async function submitProject(): Promise<void> {
     view_id: acceptedViewId(recordPlugins, { kind: "project", preset: null, tags: parseTags(valueOf("project-tags")), viewId: null }, valueOf("project-view")),
     notes: valueOf("project-notes").trim() || null,
   });
-  if (error) return toast(error);
+  if (error) {
+    noteTracksSave(error);
+    renderProjects();
+    return toast(error);
+  }
+  noteTracksSave(null);
   view.dialog = null;
   if (!id) {
     const created = tracks.projects[0];
@@ -899,7 +922,8 @@ async function onAction(action: string, el: Element): Promise<void> {
     return;
   }
   if (action === "auth-mode") {
-    tracks.authMode = el.getAttribute("data-mode") === "signup" ? "signup" : "login";
+    const mode = el.getAttribute("data-mode");
+    tracks.authMode = mode === "signup" || mode === "reset" || mode === "recover" ? mode : "login";
     tracks.authNotice = null;
     renderProjects();
     return;

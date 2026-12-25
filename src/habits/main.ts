@@ -12,6 +12,8 @@ void bootTracks();
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && tracks.mode === "live") void reloadTracks();
 });
+window.addEventListener("online", () => renderHabits());
+window.addEventListener("offline", () => renderHabits());
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
