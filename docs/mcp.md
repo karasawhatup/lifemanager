@@ -12,6 +12,8 @@ https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp
 
 AI に渡す秘密は、設定画面で作る個人トークンだけです。Supabase の `service_role` キーは、AI にも GitHub にも置きません。関数の中だけで使います。
 
+公式 MCP Registry への掲載文面と手順は [mcp-registry.md](mcp-registry.md) です。
+
 ## マージしたあとにやること
 
 1. この変更を `main` にマージする。GitHub Pages が許可画面を公開します。MCP の公開は別のワークフローです。両方終わるまで、OAuth のログインは使えません。

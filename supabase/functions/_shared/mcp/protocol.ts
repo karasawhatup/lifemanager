@@ -7,25 +7,26 @@ import { ToolError, humanDbError, type Json } from "./validate.ts";
 export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const INSTRUCTIONS = [
-  "LIFEMANAGER と ENGLISHMANAGER の記録です。トークンを作った人の行だけを読み書きします。日付と時刻は Asia/Tokyo です。",
+  "LIFEMANAGER の予定・Todo・長期プロジェクト・習慣と、ENGLISHMANAGER の英語学習記録です。トークンを作った人の行だけを読み書きします。日付と時刻は Asia/Tokyo です。",
+  "予定を組む・今日のスケジュールを頼まれたら、先に get_schedule_plan を呼ぶ。習慣は daily_minutes の長さで置き、長期プロジェクトは next_milestones を優先し、既存の予定と重ねない。",
+  "やることを聞かれたら list_todos。長期目標は list_long_projects。くり返す学習・筋トレ・食事・バイトは list_habits。",
+  "学習・筋トレ・食事・仕事の記録を残すときは log_life_entries。期間の進捗を横断して振り返るときは list_life_entries。",
+  "直前の AI の編集を戻すときは undo_last_change。読むだけのトークンでは使えません。",
+  "ENGLISHMANAGER のツール（表現、教材、文法質問、英作文、課題、保存済み会話・発音）は英語学習専用です。一般の予定・Todo・習慣・長期プロジェクトには使わない。会話の生成や発音採点はしません。",
   "削除ツールは confirm が true のときだけ消します。",
-  "undo_last_change は、直前の書き込みを1件戻します。読むだけのトークンでは使えません。",
-  "長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。list_life_entries で期間を横断して読めます。",
-  "予定を組むときは、先に get_schedule_plan を呼ぶ。その日の習慣（1日に掛ける時間、目標の残り）、長期プロジェクトの進行中・解放の節目、既存の予定、Todo、起床就寝、移動、BOTが読む内容、空き時間がまとまって返る。習慣は daily_minutes の長さで置き、長期プロジェクトは next_milestones を優先し、既存の予定と重ねない。",
-  "会話の生成や発音採点の API は呼びません。保存済みの会話と発音だけ読めます。",
-  "英語の回答、添削、フィードバックは、状態と本文と役割を一度に書きます。",
   "This server reads and writes only the rows of the person who created the token. Dates use Asia/Tokyo.",
-  "Delete tools remove a row only when confirm is true.",
-  "undo_last_change reverts the latest write. Read-only tokens cannot call it.",
   "When asked to plan a day or week, call get_schedule_plan first. Place habit sessions using daily_minutes, and place long-project work from in_progress and unlocked milestones, into free slots without overlapping existing blocks.",
-  "Do not start a speaking session or score pronunciation. Read saved results only.",
+  "Use list_todos for tasks, list_long_projects for long-term goals, list_habits for repeating study/workouts/meals/work, log_life_entries to record those activities, and list_life_entries to review progress across areas.",
+  "Call undo_last_change to revert the latest AI edit. Read-only tokens cannot call it.",
+  "ENGLISHMANAGER tools are only for English study. Do not use them for general schedule, tasks, habits, or long projects. Do not start a speaking session or score pronunciation.",
+  "Delete tools remove a row only when confirm is true.",
 ].join("\n");
 
 const PROMPTS = [
   {
     name: "plan_schedule",
     title: "予定を組む",
-    description: "指定した日または期間の予定を、習慣と長期プロジェクトを含めて組む。 / Plan a day or week using habits and long projects.",
+    description: "今日や今週の予定を組む・組み直すときに使う。先に get_schedule_plan を呼ぶ案内。 / Use when asked to plan or rebuild today's or this week's schedule. Instructs the agent to call get_schedule_plan first.",
     arguments: [
       { name: "date", description: "東京の日付 YYYY-MM-DD。省略時は今日。 / Tokyo date, or today if omitted.", required: false },
       { name: "from", description: "期間の始まり。date とは同時に使わない。 / Range start. Do not combine with date.", required: false },

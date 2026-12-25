@@ -177,7 +177,7 @@ export const planTools: Tool[] = [
   {
     name: "get_schedule_plan",
     description:
-      "予定を組むための見取り図。指定した日または最大7日について、その日の習慣（内容、1日に掛ける時間、目標、今日と今週の記録、残り）、長期プロジェクト（目標、期限、合計時間、進行中と解放の節目）、既存の予定、Todo、起床就寝、移動、BOTが読む内容、空き時間をまとめて返す。予定を頼まれたら、先にこれを呼ぶ。 / Planning context for one date or up to 7 days: applicable habits with daily minutes and remaining time, long projects with next skill-tree steps, existing blocks, todos, wake/sleep, travel, bot-read settings, and free slots. Call this first when asked to plan a schedule.",
+      "予定づくりの入口。今日の予定を組んで、明日のスケジュール、空き時間に勉強や筋トレを入れて、と頼まれたら最初に呼ぶ。1日または最大7日について、習慣（1日に掛ける時間と残り）、長期プロジェクトの次の節目、既存の予定、Todo、起床就寝、移動、空き時間をまとめて返す。1件の予定だけ見るときは list_schedule_blocks。 / Entry point for planning a day or week. Call first when asked to plan today's schedule, fill free time, or rebuild the day. Returns habits, long-project next steps, existing blocks, todos, wake/sleep, travel, and free slots for up to 7 days. Use list_schedule_blocks to inspect one day's blocks only.",
     scope: "read",
     inputSchema: schema(
       {

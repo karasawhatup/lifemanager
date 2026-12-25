@@ -460,7 +460,7 @@ function readEntry(value: unknown, index: number): Row {
 export const trackTools: Tool[] = [
   {
     name: "list_long_projects",
-    description: "長期プロジェクトを読む。資格や学期の目標。 / List long projects such as a qualification or a semester goal.",
+    description: "長期プロジェクトの入口。資格、学期、長期目標の一覧と進み具合を見たいときに呼ぶ。日々の習慣は list_habits、今日の予定は get_schedule_plan。 / Entry point for long-term goals such as a qualification or semester. Call to list those projects and their status. Use list_habits for daily habits and get_schedule_plan to plan today.",
     scope: "read",
     inputSchema: schema(
       {
@@ -480,7 +480,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "get_long_project",
-    description: "長期プロジェクトを1件読む。目標、達成期間、合計時間、スキルツリー、節目、つながった習慣、全体の進み具合を含む。 / Get one long project with goal, target period, total time, skill tree, milestones, linked habits, and overall progress.",
+    description: "1つの長期目標の詳細を見たいときに呼ぶ。目標、達成期間、合計時間、スキルツリー、節目、つながった習慣、全体の進み具合を含む。一覧は list_long_projects。 / Call to inspect one long-term goal in detail, including skill tree, milestones, linked habits, and progress. Use list_long_projects for the list.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -524,7 +524,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "create_long_project",
-    description: `長期プロジェクトを追加する。目標の指標名と数値はセット。${MARK} / Create a long project. target_metric and target_value are a pair.`,
+    description: `新しい長期目標（資格、学期など）を作りたいときに呼ぶ。目標の指標名と数値はセット。毎日のくり返しは create_habit。${MARK} / Call to create a long-term goal such as a qualification. target_metric and target_value are a pair. Use create_habit for a repeating daily habit.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -569,7 +569,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "update_long_project",
-    description: "長期プロジェクトを更新する。渡した項目だけ変わる。目標を消すときは target_metric と target_value を両方 null。 / Update a long project. Only fields you send change. Clear a target by nulling both metric and value.",
+    description: "長期プロジェクトの目標・期限・状態を直したいときに呼ぶ。渡した項目だけ変わる。目標を消すときは target_metric と target_value を両方 null。 / Call to edit a long project's goal, deadline, or status. Only sent fields change. Clear a target by nulling both metric and value.",
     scope: "write",
     inputSchema: schema(
       {
@@ -614,7 +614,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "delete_long_project",
-    description: "長期プロジェクトを削除する。節目、記録、つながった習慣が残っているときは拒否する。先にそれらを消すか外す。confirm が true のときだけ。 / Delete a long project only when it has no milestones, logs, or linked habits, and confirm is true.",
+    description: "長期プロジェクトを消したいときに呼ぶ。節目、記録、つながった習慣が残っているときは拒否する。confirm が true のときだけ。 / Call to delete a long project. Refused while milestones, logs, or linked habits remain. confirm must be true.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -634,7 +634,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "list_milestones",
-    description: "長期プロジェクトのスキルツリー（節目と枝）を読む。 / List skill-tree milestones and branches for one long project.",
+    description: "長期プロジェクトのスキルツリーや次の節目を見たいときに呼ぶ。プロジェクト全体は get_long_project。 / Call to list one long project's skill-tree milestones and branches. Use get_long_project for the full project view.",
     scope: "read",
     inputSchema: schema({ project_id: idProp, limit: limitProp }, ["project_id"]),
     async handle(args, ctx) {
@@ -651,7 +651,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "create_milestone",
-    description: `スキルツリーのノードを追加する。parent_id で親につなぐ。${MARK} / Create a skill-tree node. parent_id links it under another node.`,
+    description: `長期プロジェクトに節目やサブタスクを足したいときに呼ぶ。parent_id で親につなぐ。${MARK} / Call to add a milestone or subtask to a long project's skill tree. parent_id links it under another node.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -713,7 +713,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "update_milestone",
-    description: "スキルツリーのノードを更新する。parent_id でつなぎ替え、status を done にすると進捗は 100。 / Update a skill-tree node. parent_id relinks it. status done sets progress to 100.",
+    description: "節目の進捗を進めたい、完了したいときに呼ぶ。parent_id でつなぎ替え、status を done にすると進捗は 100。 / Call to update milestone progress or mark a skill-tree node done. parent_id relinks it. status done sets progress to 100.",
     scope: "write",
     inputSchema: schema(
       {
@@ -780,7 +780,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "delete_milestone",
-    description: "節目またはサブタスクを1件削除する。サブタスクが残っている節目は拒否する。confirm が true のときだけ。 / Delete one milestone or subtask. A milestone with subtasks is refused. confirm must be true.",
+    description: "長期プロジェクトの節目またはサブタスクを1件消したいときに呼ぶ。サブタスクが残っている節目は拒否する。confirm が true のときだけ。 / Call to delete one long-project milestone or subtask. A milestone with subtasks is refused. confirm must be true.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -794,7 +794,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "list_habits",
-    description: "習慣を読む。内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、1日に掛ける時間を含む。preset は学習・筋トレ・食事・バイト・自由の初期値で、記録の形は共通。 / List habits with content, weekdays, daily or weekly target time, and minutes to spend on a scheduled day. preset only chooses the form defaults.",
+    description: "習慣の入口。学習・筋トレ・食事・バイトなど、くり返すことの一覧と目標を見たいときに呼ぶ。実施した記録の中身は list_life_entries。英語の表現帳は ENGLISHMANAGER の search_expressions。 / Entry point for daily habits such as study, workouts, meals, and work. Call to list repeating habits and targets. Use list_life_entries for the actual logs. ENGLISHMANAGER search_expressions is only the English vocabulary list.",
     scope: "read",
     inputSchema: schema(
       {
@@ -819,7 +819,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "get_habit",
-    description: "習慣を1件読む。内容、曜日、毎日かどうか、日ごとまたは週ごとの目標時間、1日に掛ける時間、連続日数、合計時間、日付ごとの時間を含む。連続は、東京の日付で予定のある日に記録がある日を数える。振り返りだけでは実施にならない。 / Get one habit with content, schedule, daily or weekly target, minutes to spend on a scheduled day, streak, total time, and date-by-date time logs. A reflection alone does not count.",
+    description: "1つの習慣の連続日数・合計時間・今日できたかを見たいときに呼ぶ。振り返りだけでは実施にならない。一覧は list_habits。 / Call to inspect one habit's streak, total time, and whether it was done today. A reflection alone does not count. Use list_habits for the list.",
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -861,7 +861,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "create_habit",
-    description: `習慣を追加する。内容、曜日または毎日、日ごとまたは週ごとの目標時間、1日に掛ける時間を置く。project_id を付けると、その習慣の記録が長期プロジェクトの進捗に入る。preset は画面の初期値。${MARK} / Create a habit with content, weekdays or every day, a daily or weekly target, and minutes to spend on a scheduled day. project_id links its records to a long project.`,
+    description: `新しい習慣（毎日の学習、筋トレ、食事、バイトなど）を作りたいときに呼ぶ。project_id を付けると記録が長期プロジェクトに入る。長期目標そのものは create_long_project。${MARK} / Call to create a repeating habit such as daily study, workouts, meals, or work. project_id counts its logs toward a long project. Use create_long_project for the long-term goal itself.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -908,7 +908,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "update_habit",
-    description: "習慣を更新する。内容、曜日、毎日、日ごとまたは週ごとの目標時間、1日に掛ける時間を変えられる。project_id を null にすると長期プロジェクトから外れる。 / Update a habit's content, weekdays, every-day flag, daily or weekly target, and minutes to spend on a scheduled day. null project_id unlinks it from a long project.",
+    description: "習慣の内容・曜日・目標時間・1日に掛ける時間を直したいときに呼ぶ。project_id を null にすると長期プロジェクトから外れる。 / Call to edit a habit's content, weekdays, target time, or daily minutes. null project_id unlinks it from a long project.",
     scope: "write",
     inputSchema: schema(
       {
@@ -956,7 +956,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "delete_habit",
-    description: "習慣を削除する。記録が残っているときは拒否する。先に記録を消す。confirm が true のときだけ。 / Delete a habit only when it has no records and confirm is true.",
+    description: "習慣を消したいときに呼ぶ。記録が残っているときは拒否する。confirm が true のときだけ。 / Call to delete a habit. Refused while records remain. confirm must be true.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -971,7 +971,7 @@ export const trackTools: Tool[] = [
   {
     name: "list_life_entries",
     description:
-      "期間内の記録を、学習・筋トレ・食事・バイト・自由・プロジェクトをまたいで同じ形で返す。各行は date, metric_name, value, unit, memo。AI はこの形のまま横断して振り返れる。習慣の記録は habit_id、プロジェクト自身の記録は project_id。 / Read logs across every preset and long projects for a date range, in one shape: date, metric name, number, unit, memo.",
+      "進捗確認の入口。今週の勉強と筋トレを振り返って、食事や仕事の記録を横断して見て、と頼まれたら呼ぶ。期間内の学習・筋トレ・食事・バイト・長期プロジェクトを、date / metric_name / value / unit / memo の同じ形で返す。英語の表現・作文・課題だけなら ENGLISHMANAGER の study_log_summary。 / Entry point for reviewing progress. Call when asked how study, workouts, meals, work, or long projects went over a date range. Returns one shared log shape. Use ENGLISHMANAGER study_log_summary only for English expressions, essays, and assignments.",
     scope: "read",
     inputSchema: schema(
       {
@@ -1003,7 +1003,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "log_life_entries",
-    description: `共通の形で記録を足す。学習は指標名=科目・value=分数・unit=分・memo=内容、続けて metric_name=${REFLECTION_METRIC}。筋トレの1セットは同じ metric_name の2行（unit=回 と unit=kg、memo=セット1）。食事は食べたものと unit=kcal。バイトは内容と unit=分。チェックインは metric_name=${CHECKIN_METRIC}、value=1、unit=${CHECKIN_UNIT}。習慣の行は habit_id だけ。プロジェクトの行は project_id だけ。つながった習慣の量は、習慣の project_id から集計する。複数行は1行ずつ戻せる。${MARK} / Append records in the shared shape. One undo reverts one row.`,
+    description: `記録の入口。勉強した、筋トレした、食事した、バイトした、と残したいときに呼ぶ。学習は指標名=科目・value=分数・unit=分・memo=内容、続けて metric_name=${REFLECTION_METRIC}。筋トレの1セットは同じ metric_name の2行（unit=回 と unit=kg）。食事は食べたものと unit=kcal。バイトは内容と unit=分。チェックインは metric_name=${CHECKIN_METRIC}、value=1、unit=${CHECKIN_UNIT}。時間だけなら log_habit_time / log_project_time。英語の単語追加は ENGLISHMANAGER の add_expression。習慣の行は habit_id だけ、プロジェクトの行は project_id だけ。複数行は undo_last_change が末尾の1行だけ戻す。${MARK} / Entry point for logging. Call when the user reports study, a workout, a meal, work, or similar progress. Use log_habit_time or log_project_time for time only. Use ENGLISHMANAGER add_expression only for English vocabulary. undo_last_change reverts only the last row.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -1043,7 +1043,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "update_life_entry",
-    description: "記録を1行更新する。付け先（習慣かプロジェクト）は変えない。 / Update one log row. The habit or project it belongs to stays the same.",
+    description: "既存の学習・筋トレ・食事などの記録を1行直したいときに呼ぶ。付け先（習慣かプロジェクト）は変えない。 / Call to correct one study, workout, meal, or similar log row. The habit or project it belongs to stays the same.",
     scope: "write",
     inputSchema: schema(
       {
@@ -1069,7 +1069,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "log_project_time",
-    description: `長期プロジェクトに時間を足す。時間と分を、共通の記録（metric_name=${TIME_METRIC}, unit=${TIME_UNIT}）にする。つながった習慣の分数とは別に、プロジェクト自身の時間になる。${MARK} / Log hours and minutes on a long project as one shared life_logs row.`,
+    description: `長期プロジェクトに作業時間を足したいときに呼ぶ。時間と分を metric_name=${TIME_METRIC}、unit=${TIME_UNIT} の共通記録にする。つながった習慣の分数とは別に、プロジェクト自身の時間になる。習慣の時間は log_habit_time。${MARK} / Call to add work time to a long project as one shared life_logs row. This is separate from linked habit minutes. Use log_habit_time for a habit.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -1121,7 +1121,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "log_habit_time",
-    description: `習慣に時間を足す。時間と分を、共通の記録（metric_name=${TIME_METRIC}, unit=${TIME_UNIT}）にする。日付ごとの履歴、合計時間、連続日数に入る。${MARK} / Log hours and minutes on a habit as one shared life_logs row.`,
+    description: `習慣を何分やったか残したいときに呼ぶ。時間と分を metric_name=${TIME_METRIC}、unit=${TIME_UNIT} の共通記録にする。日付ごとの履歴、合計時間、連続日数に入る。科目やセットの詳細は log_life_entries。${MARK} / Call to log how long a habit was done as one shared life_logs row. Updates date history, total time, and streak. Use log_life_entries for subject, sets, meals, or other details.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -1165,7 +1165,7 @@ export const trackTools: Tool[] = [
   },
   {
     name: "delete_life_entry",
-    description: "記録を1行削除する。confirm が true のときだけ。セットは行ごとに消す。 / Delete one log row only when confirm is true. A workout set is several rows.",
+    description: "学習・筋トレ・食事などの記録を1行消したいときに呼ぶ。confirm が true のときだけ。セットは行ごとに消す。 / Call to delete one study, workout, meal, or similar log row. confirm must be true. A workout set is several rows.",
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {

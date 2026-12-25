@@ -20,6 +20,7 @@ import {
   type Json,
 } from "./validate.ts";
 
+const ENG = "ENGLISHMANAGER 専用。一般の予定・Todo・習慣・長期プロジェクトには使わない。 / ENGLISHMANAGER only. Do not use for general schedule, tasks, habits, or long projects.";
 const ROLES = "役割は app（本人）/ tutor（チューター）/ writer（ライター）/ researcher（リサーチャー）。 / Roles are app, tutor, writer, or researcher.";
 
 const confirm = {
@@ -47,7 +48,7 @@ function actor(args: Json, key: string, allowed: readonly string[], fallback: st
 export const englishTools: Tool[] = [
   {
     name: "add_expression",
-    description: `単語や表現を追加する。learned_on は東京の日付。${ROLES} / Add a vocabulary item or phrase.`,
+    description: `${ENG} 英語の単語や表現を覚えたいときに呼ぶ。習慣の学習記録は log_life_entries。learned_on は東京の日付。${ROLES} / Call to save an English vocabulary item. Use log_life_entries for habit study logs.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -74,7 +75,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "search_expressions",
-    description: "単語や表現を、表現・意味・例文から探す。一覧は長い文を切り詰める。全文は get_expression。 / Search vocabulary and phrases. Lists are clipped; get_expression returns the full row.",
+    description: `${ENG} 英語の単語や表現を探したいときに呼ぶ。一覧は長い文を切り詰める。全文は get_expression。習慣一覧は list_habits。 / Call to search English vocabulary. Use list_habits for daily habits.`,
     scope: "read",
     inputSchema: schema(
       {
@@ -106,7 +107,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_expression",
-    description: "表現を1件、全文で読む。 / Get one expression in full.",
+    description: `${ENG} 英語の表現を1件、全文で読む。 / Get one English expression in full.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -115,7 +116,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "delete_expression",
-    description: "表現を削除する。confirm が true のときだけ消える。 / Delete an expression only when confirm is true.",
+    description: `${ENG} 英語の表現を削除する。confirm が true のときだけ消える。 / Delete an English expression only when confirm is true.`,
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -125,7 +126,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "log_study_resource",
-    description: `教材の URL を記録する。kind は article（記事）/ video（動画）/ other。${ROLES} 省略すると researcher。 / Log a study URL. Defaults the role to researcher.`,
+    description: `${ENG} 英語教材の URL を残したいときに呼ぶ。kind は article / video / other。省略すると researcher。${ROLES} / Call to log an English study URL.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -154,7 +155,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "list_study_resources",
-    description: "記録した教材 URL を読む。長いメモは切り詰める。全文は get_study_resource。 / List study resources. Long notes are clipped.",
+    description: `${ENG} 記録した英語教材の URL を読む。長いメモは切り詰める。全文は get_study_resource。 / List saved English study resources.`,
     scope: "read",
     inputSchema: schema(
       {
@@ -186,7 +187,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_study_resource",
-    description: "教材を1件、全文で読む。 / Get one study resource in full.",
+    description: `${ENG} 英語教材を1件、全文で読む。 / Get one English study resource in full.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -195,7 +196,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "delete_study_resource",
-    description: "教材を削除する。confirm が true のときだけ消える。 / Delete a study resource only when confirm is true.",
+    description: `${ENG} 英語教材を削除する。confirm が true のときだけ消える。 / Delete an English study resource only when confirm is true.`,
     scope: "write",
     inputSchema: schema({ id: idProp, confirm }, ["id", "confirm"]),
     async handle(args, ctx) {
@@ -205,7 +206,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "log_grammar_question",
-    description: `文法や表現の質問を未回答で記録する。答えは answer_grammar_question で、status と answer と answered_by を一度に書く。${ROLES} / Log an open grammar question. Answer it later in one update.`,
+    description: `${ENG} 英語の文法や表現の質問を未回答で残す。答えは answer_grammar_question。${ROLES} / Log an open English grammar question.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -225,7 +226,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "list_grammar_questions",
-    description: "文法の質問を読む。省略すると未回答。長い文は切り詰める。全文は get_grammar_question。 / List grammar questions. Defaults to open. Lists are clipped.",
+    description: `${ENG} 英語の文法質問を読む。省略すると未回答。全文は get_grammar_question。一般の Todo ではない。 / List English grammar questions. This is not the general todo list.`,
     scope: "read",
     inputSchema: schema(
       {
@@ -244,7 +245,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_grammar_question",
-    description: "質問を1件、全文で読む。 / Get one grammar question in full.",
+    description: `${ENG} 英語の文法質問を1件、全文で読む。 / Get one English grammar question in full.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -253,7 +254,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "answer_grammar_question",
-    description: "質問に答える。status・answer・answered_by を一度に保存する。片方だけではデータベースが受け付けない。 / Answer a question. Status, answer, and answered_by are saved together.",
+    description: `${ENG} 英語の文法質問に答える。status・answer・answered_by を一度に保存する。 / Answer an English grammar question in one update.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -274,7 +275,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "submit_composition",
-    description: `英作文を未添削で提出する。添削は correct_composition。${ROLES} 省略すると app。 / Submit an English composition for correction. Defaults the author to app.`,
+    description: `${ENG} 英作文を未添削で提出する。添削は correct_composition。省略すると app。${ROLES} / Submit an English composition for correction.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -296,7 +297,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "list_compositions",
-    description: "英作文を読む。省略すると未添削。一覧は冒頭だけ。全文は get_composition。 / List compositions. Defaults to pending. Lists are previews.",
+    description: `${ENG} 英作文を読む。省略すると未添削。全文は get_composition。一般の振り返りは list_life_entries。 / List English compositions. Use list_life_entries for general progress review.`,
     scope: "read",
     inputSchema: schema(
       {
@@ -315,7 +316,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_composition",
-    description: "英作文を1件、全文で読む。添削する前にこれを読む。 / Get one composition in full before correcting it.",
+    description: `${ENG} 英作文を1件、全文で読む。添削する前にこれを読む。 / Get one English composition in full before correcting it.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -324,7 +325,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "correct_composition",
-    description: "英作文を添削する。status・corrected_text・explanation・corrected_by を一度に保存する。説明は日本語。corrected_by は writer か tutor。 / Save a correction in one update. The explanation is Japanese. corrected_by is writer or tutor.",
+    description: `${ENG} 英作文を添削する。status・corrected_text・explanation・corrected_by を一度に保存する。説明は日本語。 / Save an English composition correction in one update.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -347,7 +348,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "create_assignment",
-    description: `課題を未提出で作る。答えとフィードバックは入れない。${ROLES} 省略すると tutor。 / Create an assignment that is not yet submitted. Defaults the author to tutor.`,
+    description: `${ENG} 英語の課題を未提出で作る。一般の Todo は create_todo。省略すると tutor。${ROLES} / Create an English assignment. Use create_todo for a general task.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -376,7 +377,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "list_assignments",
-    description: "課題を読む。status は assigned（未提出）/ submitted / reviewed。一覧は指示の冒頭だけ。 / List assignments. Lists clip the instructions.",
+    description: `${ENG} 英語の課題を読む。status は assigned / submitted / reviewed。一般の Todo は list_todos。 / List English assignments. Use list_todos for general tasks.`,
     scope: "read",
     inputSchema: schema(
       {
@@ -401,7 +402,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_assignment",
-    description: "課題を1件、全文で読む。 / Get one assignment in full.",
+    description: `${ENG} 英語の課題を1件、全文で読む。 / Get one English assignment in full.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -410,7 +411,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "submit_assignment",
-    description: "未提出の課題に答えを出す。status を submitted にし、answer と submitted_at を一度に書く。 / Submit an answer for an assignment that is still assigned.",
+    description: `${ENG} 未提出の英語課題に答えを出す。status を submitted にする。Todo の完了は complete_todo。 / Submit an English assignment. Use complete_todo for a general task.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -435,7 +436,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "review_assignment",
-    description: "提出済みの課題にフィードバックを書く。status・feedback・reviewed_by を一度に保存する。答えと提出時刻は残す。 / Review a submitted assignment. Feedback and reviewed_by are saved together.",
+    description: `${ENG} 提出済みの英語課題にフィードバックを書く。status・feedback・reviewed_by を一度に保存する。 / Review a submitted English assignment.`,
     scope: "write",
     inputSchema: schema(
       {
@@ -465,7 +466,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "study_log_summary",
-    description: "ある東京の日の学習まとめ。表現、教材、質問、作文、課題、予定の英語の分数、保存済みの会話と発音。会話の生成や発音採点はしない。 / Summarize one Tokyo study day, including saved speaking and pronunciation only.",
+    description: `${ENG} 英語学習の1日まとめ。表現、教材、質問、作文、課題、保存済みの会話と発音。会話の生成や発音採点はしない。学習・筋トレ全体の振り返りは list_life_entries。 / Summarize one English-study day, including saved speaking and pronunciation only. Use list_life_entries to review study, workouts, meals, and work together.`,
     scope: "read",
     inputSchema: schema({ date: dateProp }, []),
     async handle(args, ctx) {
@@ -518,7 +519,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "list_speaking_sessions",
-    description: "保存済みの英会話を読む。会話の生成はしない。transcript は include_transcript が true のときだけ、直近40発言まで。 / Read saved speaking sessions. This does not start a conversation.",
+    description: `${ENG} 保存済みの英会話を読む。会話の生成はしない。transcript は include_transcript が true のときだけ。 / Read saved English speaking sessions. This does not start a conversation.`,
     scope: "read",
     inputSchema: schema(
       {
@@ -543,7 +544,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_speaking_session",
-    description: "保存済みの英会話を1件読む。文字起こしとフィードバックを含む。会話の生成はしない。 / Get one saved speaking session, including transcript and feedback. Does not generate speech.",
+    description: `${ENG} 保存済みの英会話を1件読む。文字起こしとフィードバックを含む。会話の生成はしない。 / Get one saved English speaking session. Does not generate speech.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {
@@ -552,7 +553,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "list_pronunciation_attempts",
-    description: "保存済みの発音評価を読む。採点 API は呼ばない。単語と音素の詳細は get_pronunciation_attempt。 / Read saved pronunciation attempts. This does not score audio.",
+    description: `${ENG} 保存済みの発音評価を読む。採点はしない。詳細は get_pronunciation_attempt。 / Read saved English pronunciation attempts. This does not score audio.`,
     scope: "read",
     inputSchema: schema({ date: dateProp, limit: { type: "integer", minimum: 1, maximum: 30 } }, []),
     async handle(args, ctx) {
@@ -572,7 +573,7 @@ export const englishTools: Tool[] = [
   },
   {
     name: "get_pronunciation_attempt",
-    description: "保存済みの発音評価を1件読む。単語と音素を含む。採点 API は呼ばない。 / Get one saved pronunciation attempt, including word and phoneme scores. Does not score audio.",
+    description: `${ENG} 保存済みの発音評価を1件読む。単語と音素を含む。採点はしない。 / Get one saved English pronunciation attempt. Does not score audio.`,
     scope: "read",
     inputSchema: schema({ id: idProp }, ["id"]),
     async handle(args, ctx) {

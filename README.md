@@ -298,7 +298,7 @@ https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp
 
 ウェブの Claude と ChatGPT は OAuth でつなぎます。Claude Desktop、Claude Code、Cursor は、設定画面で作る個人トークン（`lm_`）を使います。Supabase の `service_role` キーは AI に渡しません。トークンは SHA-256 のハッシュだけを保存し、全文は作ったとき一度だけ表示します。権限は「読むだけ」と「読み書き」です。削除は、AI が `confirm: true` を付けたときだけ動きます。読み書きの直前の1件は戻せます。
 
-手順、Claude / ChatGPT / Cursor の設定例、デプロイに必要な GitHub の秘密は [docs/mcp.md](docs/mcp.md) です。
+手順、Claude / ChatGPT / Cursor の設定例、デプロイに必要な GitHub の秘密は [docs/mcp.md](docs/mcp.md) です。公式 MCP Registry への掲載は [docs/mcp-registry.md](docs/mcp-registry.md) です。
 
 ## ローカルで動かす
 
