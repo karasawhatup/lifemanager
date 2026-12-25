@@ -1,5 +1,4 @@
-import "@fontsource/outfit/400.css";
-import "@fontsource/outfit/500.css";
+import "./fonts-outfit.css";
 import "./styles.css";
 import { boot, reloadSilent } from "./api";
 import { isScreen, state, subscribe } from "./state";

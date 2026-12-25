@@ -6,21 +6,77 @@
     <meta name="theme-color" content="#07080a" />
     <meta name="color-scheme" content="dark" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="robots" content="noindex" />
-    <meta name="description" content="LIFEMANAGER MCP の接続先と手順です。" />
+    <meta name="robots" content="index,follow" />
+    <meta
+      name="description"
+      content="LIFEMANAGER MCP。予定、Todo、長期プロジェクト、習慣、共通の記録、ENGLISHMANAGER を、OAuth または個人トークンで AI から読み書きします。"
+    />
+    <link rel="canonical" href="https://karasawhatup.github.io/lifemanager/mcp/" />
     <link rel="icon" href="../icons/icon-192.png" />
     <title>LIFEMANAGER MCP</title>
     <script src="../config.js"></script>
   </head>
-  <body class="oauth-body">
+  <body class="oauth-body mcp-help">
     <main class="oauth-main">
       <p class="oauth-kicker">LIFEMANAGER</p>
       <h1>LIFEMANAGER MCP</h1>
-      <p>これは予定と ENGLISHMANAGER を読み書きする MCP サーバーです。トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。</p>
+      <p>
+        限られた時間で目標を達成したい人のための、AIが管理しやすいライフマネージャーです。予定、資格勉強、筋トレが別々のアプリに分かれていると、AI はそれらをまとめて振り返れません。この MCP サーバーは、予定、Todo、長期プロジェクト、習慣、共通の記録、ENGLISHMANAGER の保存済み記録を読み書きします。ログインした本人のデータだけを扱います。日付と時刻は Asia/Tokyo です。
+      </p>
+      <p>
+        トークンは LIFEMANAGER の設定画面で作ります。Supabase の service_role キーは使いません。会話の生成と発音の採点はしません。保存してある会話と発音だけ読めます。
+      </p>
       <p>接続先<br /><code>https://oynfsgxgpsotvbqbpksl.supabase.co/functions/v1/mcp</code></p>
-      <p>Claude や ChatGPT のログイン画面からつなぐと、このサイトの許可画面が開きます。手順はリポジトリの docs/mcp.md です。</p>
-      <p>予定を組むときは、先に <code>get_schedule_plan</code> を呼びます。その日の習慣（1日に掛ける時間を含む）と、長期プロジェクトの進行中・解放の節目、既存の予定、空き時間がまとまって返ります。</p>
-      <p><a href="../">LIFEMANAGER を開く</a></p>
+
+      <h2>つなぎ方</h2>
+      <h3>① Web版の Claude / ChatGPT（OAuth）</h3>
+      <ol>
+        <li>Claude または ChatGPT で、LIFEMANAGER の MCP 接続を追加します。接続先は上の URL です。</li>
+        <li>ログイン画面からつなぐと、<a href="./authorize/">このサイトの許可画面</a> が開きます。</li>
+        <li>LIFEMANAGER と同じメールアドレスとパスワードで入り、読むだけか読み書きかを選びます。</li>
+      </ol>
+      <h3>② Claude Desktop / Claude Code / Cursor（個人トークン）</h3>
+      <ol>
+        <li>LIFEMANAGER の設定画面で、個人トークンを作ります。権限は「読むだけ」か「読み書き」です。</li>
+        <li>出た <code>lm_</code> で始まる文字列を、その AI の設定に貼ります。全文が出るのは一度だけです。</li>
+        <li>接続では <code>Authorization: Bearer</code> にそのトークンを付けます。漏れたと思ったら設定から取り消します。</li>
+      </ol>
+
+      <h2>できること</h2>
+      <ul>
+        <li>予定の組み立て: 10分単位の予定、Todo、起床・就寝、移動、変更要望を扱い、空き時間に資格勉強や筋トレを入れられます。</li>
+        <li>横断振り返り: 長期プロジェクトと、資格勉強・筋トレ・仕事・食事などの習慣（バイトや自由な項目にも対応）を、同じ記録の形でまとめて読めます。習慣を長期プロジェクトに付けると、その記録が目標に合計されます。</li>
+        <li>英語学習記録の参照: ENGLISHMANAGER の表現、教材、質問、作文、課題と、保存済みの会話・発音を読めます。</li>
+      </ul>
+      <p>たとえば、AI にこう頼めます。</p>
+      <ul>
+        <li>「仕事終わりの空き時間に資格勉強60分と筋トレ40分を入れて」</li>
+        <li>「今週の勉強と筋トレの進捗を横断して振り返って」</li>
+        <li>「今日の予定を、習慣の残り時間に合わせて組み直して」</li>
+      </ul>
+
+      <h2>安全設計と利用上限</h2>
+      <ul>
+        <li>権限は「読むだけ」と「読み書き」です。読むだけのトークンでは追加・更新・削除ができません。</li>
+        <li>削除は、AI が確認を付けたときだけ動きます。</li>
+        <li>読み書きの直前の1件は戻せます。一度に複数の予定や記録を追加した場合は、最後の1件だけ元に戻せます。アプリの設定にある「直前の AI の変更を戻す」も同じ記録を戻します。</li>
+        <li>現在の利用上限は、1分あたり60回・1日あたり300回（日本時間）です。</li>
+      </ul>
+
+      <h2>主なツール・AI向けヒント</h2>
+      <ul>
+        <li>長期プロジェクトと習慣の記録は、日付・指標名・数値・単位・メモの同じ形です。<code>list_life_entries</code> は期間を指定すると、種類をまたいでこの形で返します。</li>
+        <li>予定を組むときは、先に <code>get_schedule_plan</code> を呼びます。その日の習慣（1日に掛ける時間を含む）と、長期プロジェクトの進行中・解放の節目、既存の予定、空き時間がまとまって返ります。</li>
+        <li>削除は <code>confirm</code> が <code>true</code> のときだけです。直前の1件は <code>undo_last_change</code> で戻せます。読むだけのトークンでは戻せません。</li>
+      </ul>
+      <p>
+        手順、クライアントごとの設定例、ツール一覧はリポジトリの <a href="https://github.com/karasawhatup/lifemanager/blob/main/docs/mcp.md">docs/mcp.md</a> です。製品の説明は <a href="../about/">紹介ページ</a> です。
+      </p>
+      <p>
+        <a href="../">LIFEMANAGER を開く</a>
+        ·
+        <a href="../about/">紹介ページ</a>
+      </p>
     </main>
     <script type="module" src="/src/mcp/help.ts"></script>
   </body>

@@ -27,3 +27,23 @@ body.oauth-body .warn { font-size: 15px; }
   margin: 0 0 10px;
 }
 .oauth-main code { word-break: break-all; color: var(--accent); }
+body.mcp-help .oauth-main { width: min(720px, 100%); }
+body.mcp-help .oauth-main h2 {
+  margin: 22px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+body.mcp-help .oauth-main a { color: var(--accent); }
+body.mcp-help .oauth-main h3 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+body.mcp-help .oauth-main ul,
+body.mcp-help .oauth-main ol {
+  color: var(--muted);
+  line-height: 1.6;
+  padding-left: 1.3em;
+  margin: 0 0 12px;
+}
+body.mcp-help .oauth-main li { margin: 0 0 6px; }

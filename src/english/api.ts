@@ -223,12 +223,14 @@ function asAssignment(row: Record<string, unknown>): Assignment {
 
 async function loadLive(): Promise<Result> {
   const sb = client();
-  const [expressions, resources, questions, essays, assignments] = await Promise.all([
+  const [expressions, resources, questions, essays, assignments, speaking, pronunciation] = await Promise.all([
     sb.from("eng_expressions").select("*").order("learned_on", { ascending: false }).limit(2000),
     sb.from("eng_resources").select("*").order("recorded_on", { ascending: false }).limit(2000),
     sb.from("eng_questions").select("*").order("created_at", { ascending: false }).limit(1000),
     sb.from("eng_essays").select("*").order("created_at", { ascending: false }).limit(500),
     sb.from("eng_assignments").select("*").order("created_at", { ascending: false }).limit(500),
+    sb.from("eng_speaking_sessions").select("*").order("started_at", { ascending: false }).limit(200),
+    sb.from("eng_pronunciation_attempts").select("*").order("created_at", { ascending: false }).limit(500),
   ]);
   const error = expressions.error || resources.error || questions.error || essays.error || assignments.error;
   if (error) return { ok: false, error: humanError(error) };
@@ -238,10 +240,6 @@ async function loadLive(): Promise<Result> {
   state.essays = ((essays.data ?? []) as Record<string, unknown>[]).map(asEssay);
   state.assignments = ((assignments.data ?? []) as Record<string, unknown>[]).map(asAssignment);
 
-  const [speaking, pronunciation] = await Promise.all([
-    sb.from("eng_speaking_sessions").select("*").order("started_at", { ascending: false }).limit(200),
-    sb.from("eng_pronunciation_attempts").select("*").order("created_at", { ascending: false }).limit(500),
-  ]);
   const extraError = speaking.error || pronunciation.error;
   if (extraError && missingTable(extraError)) {
     state.speakingSchema = false;
